@@ -21,6 +21,10 @@ import com.kangmuse.app.data.Store
 import com.kangmuse.app.data.VpnProfile
 import com.kangmuse.app.data.VpnType
 import com.kangmuse.app.vpn.VpnManager
+import com.kangmuse.app.vpn.AutoVpn
+import com.kangmuse.app.vpn.IpCheck
+import com.kangmuse.app.vpn.OpenVpnBridge
+import com.kangmuse.app.vpn.VpnGate
 import kotlinx.coroutines.launch
 
 /**
@@ -35,6 +39,8 @@ class VpnActivity : TabActivity() {
     private lateinit var tiles: LinearLayout
     private var profiles: List<VpnProfile> = emptyList()
     private var pendingConnect: VpnProfile? = null
+    private val openVpnSetup = OpenVpnSetup(this)
+    private var ipJob: kotlinx.coroutines.Job? = null
 
     private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) importFrom(uri)
@@ -61,17 +67,98 @@ class VpnActivity : TabActivity() {
                 .show()
         }
         findViewById<View>(R.id.disconnect).setOnClickListener {
-            lifecycleScope.launch { VpnManager.disconnect() }
+            lifecycleScope.launch {
+                VpnManager.disconnect()
+                AutoVpn.disconnect(this@VpnActivity)
+            }
         }
+        findViewById<View>(R.id.auto_pick).setOnClickListener {
+            CountryPicker.show(this) { code ->
+                Store.setGlobalVpn(Store.autoId(code))
+                Toast.makeText(this, "VPN global: ${VpnGate.flagOf(code)} ${VpnGate.countryName(code)}", Toast.LENGTH_SHORT).show()
+                refresh()
+                connectAuto(code)
+            }
+        }
+        findViewById<View>(R.id.auto_toggle).setOnClickListener {
+            if (AutoVpn.status.value is AutoVpn.Status.Connected || AutoVpn.status.value is AutoVpn.Status.Connecting) {
+                lifecycleScope.launch { AutoVpn.disconnect(this@VpnActivity) }
+            } else {
+                val cc = Store.vpnProfile(Store.globalVpnId())?.autoCountry
+                if (cc == null) findViewById<View>(R.id.auto_pick).performClick() else connectAuto(cc)
+            }
+        }
+        findViewById<View>(R.id.ip_refresh).setOnClickListener { checkIp() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                VpnManager.status.collect { refresh() }
+                launch { VpnManager.status.collect { refresh(); checkIp() } }
+                launch { AutoVpn.status.collect { refresh(); if (it !is AutoVpn.Status.Connecting && it !is AutoVpn.Status.Loading) checkIp() } }
             }
         }
     }
 
+    private fun connectAuto(code: String) {
+        lifecycleScope.launch {
+            if (!openVpnSetup.ensure()) return@launch
+            VpnManager.disconnect()
+            try {
+                AutoVpn.connect(this@VpnActivity, code)
+            } catch (e: Exception) {
+                MaterialAlertDialogBuilder(this@VpnActivity)
+                    .setTitle("VPN otomatis gagal")
+                    .setMessage("${e.message}\n\nCoba lagi atau pilih negara lain.")
+                    .setPositiveButton(R.string.ok, null).show()
+            }
+        }
+    }
+
+    private fun checkIp() {
+        ipJob?.cancel()
+        val value = findViewById<TextView>(R.id.ip_value)
+        value.text = "Memeriksa…"
+        ipJob = lifecycleScope.launch {
+            try {
+                val info = IpCheck.check()
+                value.text = info.ip
+                Ui.fillTiles(findViewById(R.id.ip_tiles), listOf(
+                    "Negara" to "${info.flag} ${info.country}",
+                    "Kota" to info.city.ifBlank { "-" },
+                    "Provider" to info.isp.ifBlank { "-" },
+                    "Lewat VPN" to if (OpenVpnBridge.state.value.connected || VpnManager.status.value is VpnManager.Status.On) "Ya" else "Tidak",
+                ))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                value.text = "Gagal cek IP"
+                Ui.fillTiles(findViewById(R.id.ip_tiles), listOf("Keterangan" to (e.message ?: "tidak ada koneksi")))
+            }
+        }
+    }
+
+    private fun refreshAuto() {
+        val global = Store.vpnProfile(Store.globalVpnId())
+        val cc = global?.autoCountry
+        findViewById<TextView>(R.id.auto_flag).text = cc?.let { VpnGate.flagOf(it) } ?: "🌐"
+        findViewById<TextView>(R.id.auto_country).text = cc?.let { VpnGate.countryName(it) } ?: "Belum memilih negara"
+        val st = AutoVpn.status.value
+        findViewById<TextView>(R.id.auto_status).apply {
+            val (t, c) = when (st) {
+                AutoVpn.Status.Idle -> (if (OpenVpnBridge.isInstalled(context)) "Tidak tersambung" else "Perlu aplikasi OpenVPN for Android") to R.color.text_muted
+                is AutoVpn.Status.Loading -> "Mencari server ${st.country}…" to R.color.warn
+                is AutoVpn.Status.Connecting -> "Mencoba server ${st.attempt}/${st.total}: ${st.host}" to R.color.warn
+                is AutoVpn.Status.Connected -> "Tersambung · ${st.host}" to R.color.ok
+                is AutoVpn.Status.Failed -> "Gagal: ${st.message}" to R.color.err
+            }
+            text = t
+            setTextColor(Ui.color(context, c))
+        }
+        (findViewById<View>(R.id.auto_toggle) as com.google.android.material.button.MaterialButton).text =
+            if (st is AutoVpn.Status.Connected || st is AutoVpn.Status.Connecting || st is AutoVpn.Status.Loading) "Putuskan" else "Sambungkan"
+    }
+
     private fun refresh() {
+        refreshAuto()
         profiles = Store.vpnProfiles()
         val global = Store.vpnProfile(Store.globalVpnId())
         val st = VpnManager.status.value
@@ -102,7 +189,7 @@ class VpnActivity : TabActivity() {
             append("VPN global dipakai akun yang memilih \"Ikuti VPN global\". Hanya lalu lintas aplikasi ini yang lewat VPN. ")
             append("WireGuard berjalan di dalam aplikasi; OpenVPN dibuka lewat aplikasi OpenVPN.")
         }
-        findViewById<View>(R.id.disconnect).isEnabled = st is VpnManager.Status.On
+        findViewById<View>(R.id.disconnect).isEnabled = st is VpnManager.Status.On || OpenVpnBridge.startedByUs
         findViewById<View>(R.id.empty).visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
 
         val activeId = VpnManager.activeProfileId
@@ -119,6 +206,7 @@ class VpnActivity : TabActivity() {
                 subtitle = when (p.type) {
                     VpnType.WIREGUARD -> "WireGuard · berjalan di dalam aplikasi"
                     VpnType.OPENVPN -> "OpenVPN · lewat aplikasi OpenVPN"
+                    VpnType.AUTO -> "Otomatis"
                 } + if (users.isNotEmpty()) "\nAkun: " + users.joinToString() else "",
                 leadColor = if (p.type == VpnType.WIREGUARD) brand else 0xFF3B82F6.toInt(),
                 leadIcon = R.drawable.ic_key,
@@ -146,7 +234,24 @@ class VpnActivity : TabActivity() {
             VpnType.WIREGUARD -> actions += (if (isOn) "Putuskan" else "Hubungkan sekarang") to {
                 if (isOn) lifecycleScope.launch { VpnManager.disconnect() } else requestConnect(p)
             }
-            VpnType.OPENVPN -> actions += "Buka di aplikasi OpenVPN" to {
+            VpnType.AUTO -> {}
+            VpnType.OPENVPN -> actions += "Hubungkan sekarang" to {
+                lifecycleScope.launch {
+                    if (!openVpnSetup.ensure()) return@launch
+                    VpnManager.disconnect()
+                    try {
+                        AutoVpn.connectProfile(this@VpnActivity, p)
+                    } catch (e: Exception) {
+                        MaterialAlertDialogBuilder(this@VpnActivity)
+                            .setTitle("Gagal terhubung")
+                            .setMessage("${e.message}\n\nJika profil butuh username/password, buka di aplikasi OpenVPN.")
+                            .setPositiveButton(R.string.ok, null).show()
+                    }
+                }
+            }
+        }
+        if (p.type == VpnType.OPENVPN) {
+            actions += "Buka di aplikasi OpenVPN" to {
                 if (!VpnManager.openInOpenVpnApp(this, p)) {
                     MaterialAlertDialogBuilder(this)
                         .setMessage("Aplikasi OpenVPN belum terpasang. Pasang \"OpenVPN for Android\"?")
