@@ -42,6 +42,7 @@ android {
     }
     buildFeatures {
         viewBinding = false
+        aidl = true
     }
 }
 

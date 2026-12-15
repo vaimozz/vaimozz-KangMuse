@@ -38,10 +38,126 @@
                 android:textColor="@color/text_muted"
                 android:textSize="13sp" />
 
+            <LinearLayout style="@style/Card" android:layout_marginTop="20dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/auto_flag"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:background="@drawable/bg_glass_tile"
+                        android:gravity="center"
+                        android:textSize="30sp" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView style="@style/CardTitle" android:text="VPN Otomatis" />
+                        <TextView
+                            android:id="@+id/auto_country"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp" />
+                        <TextView
+                            android:id="@+id/auto_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:textColor="@color/text_muted"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    style="@style/CardBody"
+                    android:layout_marginTop="12dp"
+                    android:text="Pilih negara, KangMuse mencari server VPN gratis terbaik di sana (VPN Gate) dan menyambungkannya lewat aplikasi OpenVPN for Android. Jika server gagal, server berikutnya dicoba." />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/auto_pick"
+                        android:layout_width="0dp"
+                        android:layout_height="54dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="@color/brand"
+                        android:text="Pilih negara"
+                        android:textColor="#FFFFFF"
+                        app:cornerRadius="16dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/auto_toggle"
+                        android:layout_width="0dp"
+                        android:layout_height="54dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#1F242D"
+                        android:text="Sambungkan"
+                        android:textColor="#FFFFFF"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="#2E3542"
+                        app:strokeWidth="1dp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView style="@style/CardTitle" android:layout_width="0dp" android:layout_weight="1" android:text="Cek IP" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/ip_refresh"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Cek ulang"
+                        android:textColor="@color/brand"
+                        app:icon="@drawable/ic_refresh"
+                        app:iconTint="@color/brand" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/ip_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:textColor="#FFFFFF"
+                    android:textIsSelectable="true"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/ip_tiles"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    style="@style/CardBody"
+                    android:text="IP yang terlihat oleh muse.ai dari aplikasi ini." />
+            </LinearLayout>
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_glass"
                 android:orientation="vertical"
                 android:padding="18dp">
@@ -56,7 +172,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Status Koneksi"
+                        android:text="Profil Sendiri"
                         android:textColor="#FFFFFF"
                         android:textSize="19sp"
                         android:textStyle="bold" />

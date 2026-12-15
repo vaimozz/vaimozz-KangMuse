@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.util.UUID
+import com.kangmuse.app.vpn.VpnGate
 
 /**
  * Tiny persistence layer on app-private SharedPreferences.
@@ -84,7 +85,16 @@ object Store {
         return (0 until arr.length()).map { VpnProfile.fromJson(arr.getJSONObject(it)) }
     }
 
-    fun vpnProfile(id: String?): VpnProfile? = id?.let { pid -> vpnProfiles().firstOrNull { it.id == pid } }
+    fun vpnProfile(id: String?): VpnProfile? {
+        if (id == null) return null
+        if (id.startsWith(VpnProfile.AUTO_PREFIX)) {
+            val cc = id.removePrefix(VpnProfile.AUTO_PREFIX)
+            return VpnProfile(id, "${VpnGate.flagOf(cc)} ${VpnGate.countryName(cc)}", VpnType.AUTO, "")
+        }
+        return vpnProfiles().firstOrNull { it.id == id }
+    }
+
+    fun autoId(countryCode: String) = VpnProfile.AUTO_PREFIX + countryCode
 
     fun addVpnProfile(profile: VpnProfile) {
         val arr = JSONArray().apply {

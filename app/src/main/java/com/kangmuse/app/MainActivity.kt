@@ -39,6 +39,7 @@ import com.kangmuse.app.data.Store
 import com.kangmuse.app.data.VpnProfile
 import com.kangmuse.app.data.VpnType
 import com.kangmuse.app.vpn.VpnManager
+import com.kangmuse.app.vpn.AutoVpn
 import com.kangmuse.app.web.SessionPool
 import com.kangmuse.app.web.WebProfiles
 import kotlinx.coroutines.launch
@@ -57,6 +58,8 @@ class MainActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var sessionAccountId: String? = null
     private var sessionVpnId: String? = null
+
+    private val openVpnSetup = OpenVpnSetup(this)
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
@@ -122,7 +125,8 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                VpnManager.status.collect { updateSubtitle() }
+                launch { VpnManager.status.collect { updateSubtitle() } }
+                launch { AutoVpn.status.collect { updateSubtitle() } }
             }
         }
 
@@ -156,25 +160,28 @@ class MainActivity : AppCompatActivity() {
         when {
             vpn == null -> lifecycleScope.launch {
                 VpnManager.disconnect()
+                AutoVpn.disconnect(this@MainActivity)
                 openWeb(account, null)
             }
-            vpn.type == VpnType.OPENVPN -> lifecycleScope.launch {
+            vpn.type == VpnType.OPENVPN || vpn.type == VpnType.AUTO -> lifecycleScope.launch {
                 VpnManager.disconnect()
-                MaterialAlertDialogBuilder(this@MainActivity)
-                    .setTitle("OpenVPN: ${vpn.name}")
-                    .setMessage(
-                        "Profil OpenVPN dijalankan oleh aplikasi OpenVPN terpisah. " +
-                            "Pastikan profil ini sudah terhubung di sana, lalu lanjutkan."
-                    )
-                    .setPositiveButton("Lanjutkan") { _, _ -> openWeb(account, vpn) }
-                    .setNeutralButton("Buka OpenVPN") { _, _ ->
-                        if (!VpnManager.openInOpenVpnApp(this@MainActivity, vpn)) offerOpenVpnInstall()
-                        showStatus(StatusKind.INFO, "Sambungkan OpenVPN", "Hubungkan profil \"${vpn.name}\" di aplikasi OpenVPN, lalu tekan Coba lagi.")
-                        sessionAccountId = account.id
-                        sessionVpnId = vpn.id
-                    }
-                    .setCancelable(false)
-                    .show()
+                if (!openVpnSetup.ensure()) {
+                    closeAllTabs()
+                    showStatus(StatusKind.ERROR, "OpenVPN belum siap", "Akun ini memakai VPN \"${vpn.name}\" lewat aplikasi OpenVPN for Android. Pasang dan izinkan aplikasinya, lalu coba lagi.")
+                    sessionAccountId = account.id
+                    sessionVpnId = vpn.id
+                    return@launch
+                }
+                showStatus(StatusKind.LOADING, "Menghubungkan VPN", "Menyambungkan ${vpn.name} untuk ${account.name}…")
+                try {
+                    AutoVpn.connectAny(this@MainActivity, vpn)
+                    openWeb(account, vpn)
+                } catch (e: Exception) {
+                    closeAllTabs()
+                    showStatus(StatusKind.ERROR, "VPN gagal tersambung", "${vpn.name}: ${e.message ?: "kesalahan tidak diketahui"}\n\nCoba negara lain atau periksa menu VPN.")
+                    sessionAccountId = account.id
+                    sessionVpnId = vpn.id
+                }
             }
             else -> withVpnPermission { granted ->
                 if (!granted) {
@@ -187,6 +194,7 @@ class MainActivity : AppCompatActivity() {
                 lifecycleScope.launch {
                     showStatus(StatusKind.LOADING, "Menghubungkan VPN", "Menyambungkan \"${vpn.name}\" untuk ${account.name}…")
                     try {
+                        AutoVpn.disconnect(this@MainActivity)
                         VpnManager.connect(vpn)
                         openWeb(account, vpn)
                     } catch (e: Exception) {
@@ -300,20 +308,26 @@ class MainActivity : AppCompatActivity() {
         val acc = Store.activeAccount()
         bindAccountHeader(acc)
         val wanted = Store.effectiveVpn(acc)
-        val (text, colorRes) = when (val s = VpnManager.status.value) {
-            is VpnManager.Status.On -> "VPN ${s.profileName}" to R.color.ok
-            is VpnManager.Status.Connecting -> "Menghubungkan ${s.profileName}…" to R.color.warn
-            is VpnManager.Status.Error -> "VPN gagal · ${s.profileName}" to R.color.err
-            VpnManager.Status.Off -> when {
-                wanted == null -> "Tanpa VPN" to R.color.text_muted
-                wanted.type == VpnType.OPENVPN -> "OpenVPN · ${wanted.name}" to R.color.accent
-                else -> "VPN mati · ${wanted.name}" to R.color.err
+        val auto = AutoVpn.status.value
+        val (text, colorRes) = when {
+            wanted != null && (wanted.type == VpnType.AUTO || wanted.type == VpnType.OPENVPN) -> when (auto) {
+                is AutoVpn.Status.Connected -> "VPN ${wanted.name}" to R.color.ok
+                is AutoVpn.Status.Loading, is AutoVpn.Status.Connecting -> "Menghubungkan ${wanted.name}…" to R.color.warn
+                is AutoVpn.Status.Failed -> "VPN gagal · ${wanted.name}" to R.color.err
+                AutoVpn.Status.Idle -> "VPN mati · ${wanted.name}" to R.color.err
+            }
+            else -> when (val s = VpnManager.status.value) {
+                is VpnManager.Status.On -> "VPN ${s.profileName}" to R.color.ok
+                is VpnManager.Status.Connecting -> "Menghubungkan ${s.profileName}…" to R.color.warn
+                is VpnManager.Status.Error -> "VPN gagal · ${s.profileName}" to R.color.err
+                VpnManager.Status.Off -> if (wanted == null) "Tanpa VPN" to R.color.text_muted
+                else "VPN mati · ${wanted.name}" to R.color.err
             }
         }
         vpnText.text = text
         vpnDot.backgroundTintList = ColorStateList.valueOf(Ui.color(this, colorRes))
         toolbar.menu.findItem(R.id.action_vpn)?.iconTintList =
-            ColorStateList.valueOf(Ui.color(this, if (VpnManager.status.value is VpnManager.Status.On) R.color.ok else R.color.text))
+            ColorStateList.valueOf(Ui.color(this, if (colorRes == R.color.ok) R.color.ok else R.color.text))
     }
 
     private fun showAccountSwitcher() {
