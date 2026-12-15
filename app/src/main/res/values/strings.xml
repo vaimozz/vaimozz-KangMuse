@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KangMuse</string>
+    <string name="title_accounts">Akun muse.ai</string>
+    <string name="title_vpn">VPN</string>
+    <string name="menu_switch_account">Ganti akun</string>
+    <string name="menu_accounts">Kelola akun</string>
+    <string name="menu_vpn">VPN</string>
+    <string name="menu_reload">Muat ulang</string>
+    <string name="menu_home">Beranda muse.ai</string>
+    <string name="add_account">Tambah akun</string>
+    <string name="import_file">Impor file (.conf / .ovpn)</string>
+    <string name="paste_config">Tempel konfigurasi</string>
+    <string name="cancel">Batal</string>
+    <string name="save">Simpan</string>
+    <string name="delete">Hapus</string>
+    <string name="ok">OK</string>
+</resources>
