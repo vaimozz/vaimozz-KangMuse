@@ -3,6 +3,8 @@ package com.kangmuse.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -15,6 +17,11 @@ object Store {
     private const val KEY_ACTIVE = "active_account"
     private const val KEY_GLOBAL_VPN = "global_vpn"
     private const val KEY_COOKIES_PREFIX = "cookies_"
+    private const val KEY_DAILY = "daily_opens"
+    private const val KEY_DAILY_ACC = "daily_opens_acc"
+    const val KEY_MAX_WARM = "max_warm_tabs"
+    const val KEY_DESKTOP = "desktop_mode"
+    const val KEY_SCREEN_ON = "keep_screen_on"
 
     private lateinit var prefs: SharedPreferences
 
@@ -106,5 +113,52 @@ object Store {
         Account.VPN_NONE -> null
         Account.VPN_GLOBAL -> vpnProfile(globalVpnId())
         else -> vpnProfile(account.vpn) ?: vpnProfile(globalVpnId())
+    }
+
+    // ---- Settings ----
+
+    fun getBool(key: String, def: Boolean = false) = prefs.getBoolean(key, def)
+    fun setBool(key: String, v: Boolean) = prefs.edit().putBoolean(key, v).apply()
+    fun getInt(key: String, def: Int) = prefs.getInt(key, def)
+    fun setInt(key: String, v: Int) = prefs.edit().putInt(key, v).apply()
+
+    var maxWarmTabs: Int
+        get() = getInt(KEY_MAX_WARM, 2)
+        set(v) = setInt(KEY_MAX_WARM, v)
+
+    // ---- Activity stats (kept on this device only) ----
+
+    /** Records that [accountId] was opened now. */
+    fun recordOpen(accountId: String) {
+        val acc = accounts().firstOrNull { it.id == accountId } ?: return
+        upsertAccount(acc.copy(lastOpened = System.currentTimeMillis(), openCount = acc.openCount + 1))
+        val today = LocalDate.now().toString()
+        val daily = JSONObject(prefs.getString(KEY_DAILY, "{}")!!)
+        daily.put(today, daily.optInt(today) + 1)
+        // keep ~5 weeks
+        val cutoff = LocalDate.now().minusDays(35).toString()
+        daily.keys().asSequence().toList().filter { it < cutoff }.forEach { daily.remove(it) }
+        val perAcc = JSONObject(prefs.getString(KEY_DAILY_ACC, "{}")!!)
+        val accDays = perAcc.optJSONObject(accountId) ?: JSONObject()
+        accDays.put(today, accDays.optInt(today) + 1)
+        accDays.keys().asSequence().toList().filter { it < cutoff }.forEach { accDays.remove(it) }
+        perAcc.put(accountId, accDays)
+        prefs.edit().putString(KEY_DAILY, daily.toString()).putString(KEY_DAILY_ACC, perAcc.toString()).apply()
+    }
+
+    /** Opens per day for the last 7 days, oldest first. */
+    fun last7Days(): List<Pair<LocalDate, Int>> {
+        val daily = JSONObject(prefs.getString(KEY_DAILY, "{}")!!)
+        return (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }.map { it to daily.optInt(it.toString()) }
+    }
+
+    fun opensThisWeek(accountId: String): Int {
+        val acc = JSONObject(prefs.getString(KEY_DAILY_ACC, "{}")!!).optJSONObject(accountId) ?: return 0
+        return (0..6).sumOf { acc.optInt(LocalDate.now().minusDays(it.toLong()).toString()) }
+    }
+
+    fun clearStats() {
+        prefs.edit().remove(KEY_DAILY).remove(KEY_DAILY_ACC).apply()
+        accounts().forEach { upsertAccount(it.copy(openCount = 0)) }
     }
 }

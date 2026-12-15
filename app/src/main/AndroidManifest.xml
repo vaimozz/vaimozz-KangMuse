@@ -15,10 +15,9 @@
         android:theme="@style/Theme.KangMuse">
 
         <activity
-            android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:name=".AccountsActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -26,16 +25,14 @@
         </activity>
 
         <activity
-            android:name=".AccountsActivity"
-            android:exported="false"
-            android:label="@string/title_accounts"
-            android:parentActivityName=".MainActivity" />
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
 
-        <activity
-            android:name=".VpnActivity"
-            android:exported="false"
-            android:label="@string/title_vpn"
-            android:parentActivityName=".MainActivity" />
+        <activity android:name=".MonitorActivity" android:exported="false" />
+        <activity android:name=".SessionsActivity" android:exported="false" />
+        <activity android:name=".VpnActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

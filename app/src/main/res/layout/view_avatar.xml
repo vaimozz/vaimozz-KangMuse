@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/avatar_root"
+    android:layout_width="64dp"
+    android:layout_height="64dp"
+    android:background="@drawable/bg_circle">
+
+    <TextView
+        android:id="@+id/avatar_text"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:textColor="#FFFFFF"
+        android:textStyle="bold"
+        app:autoSizeTextType="uniform"
+        app:autoSizeMinTextSize="10sp"
+        app:autoSizeMaxTextSize="22sp"
+        android:padding="8dp" />
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatar_img"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="1dp"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
+        app:shapeAppearanceOverlay="@style/Circle"
+        app:strokeColor="#FFFFFF"
+        app:strokeWidth="2dp" />
+</FrameLayout>

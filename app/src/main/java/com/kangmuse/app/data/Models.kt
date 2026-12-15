@@ -8,8 +8,12 @@ data class Account(
     val name: String,
     /** [VPN_GLOBAL] = follow the app-wide VPN, [VPN_NONE] = no VPN, otherwise a [VpnProfile.id]. */
     val vpn: String = VPN_GLOBAL,
+    /** Epoch millis of the last time this account was opened, 0 = never. */
+    val lastOpened: Long = 0,
+    val openCount: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("vpn", vpn)
+        .put("lastOpened", lastOpened).put("openCount", openCount)
 
     companion object {
         const val VPN_GLOBAL = "global"
@@ -19,6 +23,8 @@ data class Account(
             id = o.getString("id"),
             name = o.getString("name"),
             vpn = o.optString("vpn", VPN_GLOBAL),
+            lastOpened = o.optLong("lastOpened", 0),
+            openCount = o.optInt("openCount", 0),
         )
     }
 }

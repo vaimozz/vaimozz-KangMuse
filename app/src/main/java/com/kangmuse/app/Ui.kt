@@ -7,7 +7,6 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -38,6 +37,26 @@ object Ui {
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, context.resources.displayMetrics).toInt()
 
     fun color(context: Context, res: Int) = ContextCompat.getColor(context, res)
+
+    /** Fills [container] with 2-column stat tiles (label to value). */
+    fun fillTiles(container: LinearLayout, items: List<Pair<String, String>>) {
+        container.removeAllViews()
+        val ctx = container.context
+        items.chunked(2).forEachIndexed { i, pair ->
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(ctx, 10f) }
+            }
+            pair.forEachIndexed { j, (label, value) ->
+                val t = LayoutInflater.from(ctx).inflate(R.layout.item_tile, row, false)
+                t.findViewById<TextView>(R.id.tile_label).text = label
+                t.findViewById<TextView>(R.id.tile_value).text = value
+                if (j == 1) (t.layoutParams as LinearLayout.LayoutParams).marginStart = dp(ctx, 10f)
+                row.addView(t)
+            }
+            container.addView(row)
+        }
+    }
 
     /** A small rounded pill, e.g. "Aktif" in green. */
     fun badge(context: Context, text: String, color: Int): TextView = TextView(context).apply {
@@ -90,36 +109,6 @@ fun bindRow(view: View, row: Row) {
     }
     view.findViewById<ImageView>(R.id.trail).visibility = if (row.selected) View.VISIBLE else View.GONE
     (view as? MaterialCardView)?.strokeColor =
-        if (row.selected) Ui.color(ctx, R.color.brand) else Ui.color(ctx, R.color.outline)
+        if (row.selected) Ui.color(ctx, R.color.brand) else 0xFF262C36.toInt()
 }
 
-class RowAdapter(private val context: Context, var rows: List<Row>) : BaseAdapter() {
-    override fun getCount() = rows.size
-    override fun getItem(position: Int) = rows[position]
-    override fun getItemId(position: Int) = position.toLong()
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-        val v = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_row, parent, false)
-        bindRow(v, rows[position])
-        return v
-    }
-}
-
-/** The gradient info card at the top of the Accounts and VPN screens. */
-class ListHeader(val view: View) {
-    private val icon: ImageView = view.findViewById(R.id.header_icon)
-    private val title: TextView = view.findViewById(R.id.header_title)
-    private val value: TextView = view.findViewById(R.id.header_value)
-    private val body: TextView = view.findViewById(R.id.header_body)
-    private val section: TextView = view.findViewById(R.id.section_label)
-    private val empty: TextView = view.findViewById(R.id.empty)
-
-    fun set(@DrawableRes iconRes: Int, title: String, value: String, body: String, section: String, emptyText: String?) {
-        icon.setImageResource(iconRes)
-        this.title.text = title
-        this.value.text = value
-        this.body.text = body
-        this.section.text = section
-        empty.text = emptyText ?: ""
-        empty.visibility = if (emptyText != null) View.VISIBLE else View.GONE
-    }
-}

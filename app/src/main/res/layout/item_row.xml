@@ -6,10 +6,10 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="6dp"
-    app:cardBackgroundColor="@color/surface"
-    app:cardCornerRadius="20dp"
+    app:cardBackgroundColor="#171B22"
+    app:cardCornerRadius="18dp"
     app:cardElevation="0dp"
-    app:strokeColor="@color/outline"
+    app:strokeColor="#262C36"
     app:strokeWidth="1dp">
 
     <LinearLayout

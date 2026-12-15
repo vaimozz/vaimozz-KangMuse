@@ -8,16 +8,14 @@ import android.text.InputType
 import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.TextView
+import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.kangmuse.app.data.Account
 import com.kangmuse.app.data.Store
 import com.kangmuse.app.data.VpnProfile
@@ -29,11 +27,12 @@ import kotlinx.coroutines.launch
  * Manage VPN profiles: import WireGuard (.conf) / OpenVPN (.ovpn) files or paste them,
  * pick the app-wide (global) VPN, and connect / disconnect manually.
  */
-class VpnActivity : AppCompatActivity() {
+class VpnActivity : TabActivity() {
 
-    private lateinit var list: ListView
-    private lateinit var header: ListHeader
-    private lateinit var adapter: RowAdapter
+    override val tab = Tab.VPN
+
+    private lateinit var list: LinearLayout
+    private lateinit var tiles: LinearLayout
     private var profiles: List<VpnProfile> = emptyList()
     private var pendingConnect: VpnProfile? = null
 
@@ -50,29 +49,19 @@ class VpnActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_list)
-        findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            title = getString(R.string.title_vpn)
-            setNavigationOnClickListener { finish() }
-        }
+        setContentView(R.layout.activity_vpn)
         list = findViewById(R.id.list)
-        header = ListHeader(layoutInflater.inflate(R.layout.list_header, list, false))
-        list.addHeaderView(header.view, null, false)
-        adapter = RowAdapter(this, emptyList())
-        list.adapter = adapter
-        findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
-            text = "Tambah VPN"
-            setOnClickListener {
-                MaterialAlertDialogBuilder(this@VpnActivity)
-                    .setTitle("Tambah profil VPN")
-                    .setItems(arrayOf(getString(R.string.import_file), getString(R.string.paste_config))) { _, which ->
-                        if (which == 0) importFile.launch(arrayOf("*/*")) else pasteDialog()
-                    }
-                    .show()
-            }
+        tiles = findViewById(R.id.tiles)
+        findViewById<View>(R.id.add).setOnClickListener {
+            MaterialAlertDialogBuilder(this@VpnActivity)
+                .setTitle("Tambah profil VPN")
+                .setItems(arrayOf(getString(R.string.import_file), getString(R.string.paste_config))) { _, which ->
+                    if (which == 0) importFile.launch(arrayOf("*/*")) else pasteDialog()
+                }
+                .show()
         }
-        list.setOnItemClickListener { _, _, pos, _ ->
-            profiles.getOrNull(pos - list.headerViewsCount)?.let { showOptions(it) }
+        findViewById<View>(R.id.disconnect).setOnClickListener {
+            lifecycleScope.launch { VpnManager.disconnect() }
         }
 
         lifecycleScope.launch {
@@ -85,48 +74,64 @@ class VpnActivity : AppCompatActivity() {
     private fun refresh() {
         profiles = Store.vpnProfiles()
         val global = Store.vpnProfile(Store.globalVpnId())
-        val status = when (val s = VpnManager.status.value) {
-            VpnManager.Status.Off -> "Tidak ada VPN yang tersambung"
-            is VpnManager.Status.Connecting -> "Menghubungkan ${s.profileName}…"
-            is VpnManager.Status.On -> "Tersambung: ${s.profileName}"
-            is VpnManager.Status.Error -> "Gagal: ${s.profileName} (${s.message})"
+        val st = VpnManager.status.value
+        val (pill, pillColor) = when (st) {
+            VpnManager.Status.Off -> "Mati" to Ui.color(this, R.color.text_muted)
+            is VpnManager.Status.Connecting -> "Menyambung" to Ui.color(this, R.color.warn)
+            is VpnManager.Status.On -> "Tersambung" to Ui.color(this, R.color.ok)
+            is VpnManager.Status.Error -> "Gagal" to Ui.color(this, R.color.err)
         }
-        header.set(
-            iconRes = R.drawable.ic_shield,
-            title = "VPN global",
-            value = global?.name ?: "Belum diatur",
-            body = "$status\n\nVPN global dipakai akun yang memilih \"Ikuti VPN global\". " +
-                "Lalu lintas yang dialihkan hanya milik aplikasi ini, bukan seluruh HP.",
-            section = "Profil VPN",
-            emptyText = if (profiles.isEmpty())
-                "Belum ada profil VPN.\nTekan \"Tambah VPN\" untuk mengimpor file .conf (WireGuard) " +
-                    "atau .ovpn (OpenVPN) dari penyedia VPN Anda." else null,
-        )
-        val activeId = VpnManager.activeProfileId
+        findViewById<TextView>(R.id.status_pill).apply {
+            text = pill
+            setTextColor(pillColor)
+            backgroundTintList = android.content.res.ColorStateList.valueOf((pillColor and 0x00FFFFFF) or 0x29000000)
+        }
         val accounts = Store.accounts()
+        Ui.fillTiles(tiles, listOf(
+            "Profil" to "${profiles.size} VPN",
+            "VPN global" to (global?.name ?: "Tidak ada"),
+            "Tunnel aktif" to when (st) {
+                is VpnManager.Status.On -> st.profileName
+                is VpnManager.Status.Connecting -> st.profileName
+                else -> "-"
+            },
+            "Akun ber-VPN" to "${accounts.count { Store.effectiveVpn(it) != null }}/${accounts.size}",
+        ))
+        findViewById<TextView>(R.id.status_detail).text = buildString {
+            if (st is VpnManager.Status.Error) append("Error: ${st.message}\n\n")
+            append("VPN global dipakai akun yang memilih \"Ikuti VPN global\". Hanya lalu lintas aplikasi ini yang lewat VPN. ")
+            append("WireGuard berjalan di dalam aplikasi; OpenVPN dibuka lewat aplikasi OpenVPN.")
+        }
+        findViewById<View>(R.id.disconnect).isEnabled = st is VpnManager.Status.On
+        findViewById<View>(R.id.empty).visibility = if (profiles.isEmpty()) View.VISIBLE else View.GONE
+
+        val activeId = VpnManager.activeProfileId
         val ok = Ui.color(this, R.color.ok)
         val brand = Ui.color(this, R.color.brand)
         val accent = Ui.color(this, R.color.accent)
         val muted = Ui.color(this, R.color.text_muted)
-        adapter.rows = profiles.map { p ->
+        list.removeAllViews()
+        profiles.forEach { p ->
             val users = accounts.filter { it.vpn == p.id }.map { it.name }
-            Row(
+            val v = layoutInflater.inflate(R.layout.item_row, list, false)
+            bindRow(v, Row(
                 title = p.name,
                 subtitle = when (p.type) {
                     VpnType.WIREGUARD -> "WireGuard · berjalan di dalam aplikasi"
                     VpnType.OPENVPN -> "OpenVPN · lewat aplikasi OpenVPN"
                 } + if (users.isNotEmpty()) "\nAkun: " + users.joinToString() else "",
-                leadColor = if (p.type == VpnType.WIREGUARD) 0xFF7C3AED.toInt() else 0xFFEA580C.toInt(),
+                leadColor = if (p.type == VpnType.WIREGUARD) brand else 0xFF3B82F6.toInt(),
                 leadIcon = R.drawable.ic_key,
                 badges = buildList {
                     if (p.id == activeId) add(Badge("● Tersambung", ok))
                     if (p.id == global?.id) add(Badge("Global", accent))
-                    add(Badge(p.type.label, if (p.type == VpnType.WIREGUARD) brand else muted))
+                    add(Badge(p.type.label, muted))
                 },
                 selected = p.id == activeId,
-            )
+            ))
+            v.setOnClickListener { showOptions(p) }
+            list.addView(v)
         }
-        adapter.notifyDataSetChanged()
     }
 
     private fun showOptions(p: VpnProfile) {

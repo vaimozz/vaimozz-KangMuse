@@ -63,6 +63,19 @@ object WebProfiles {
         cm.flush()
     }
 
+    /** True if this account has muse.ai cookies stored (it has logged in at some point). */
+    fun hasSession(accountId: String): Boolean = try {
+        if (multiProfileSupported) {
+            ProfileStore.getInstance().getProfile(profileName(accountId))
+                ?.cookieManager?.getCookie(HOME)?.isNotBlank() == true
+        } else {
+            !Store.savedCookies(accountId).isNullOrBlank() ||
+                (Store.activeAccountId() == accountId && !CookieManager.getInstance().getCookie(HOME).isNullOrBlank())
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     /** Logs an account out by wiping its stored web data. */
     fun clearAccountData(accountId: String, inUse: Boolean) {
         if (multiProfileSupported) {

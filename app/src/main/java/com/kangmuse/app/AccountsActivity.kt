@@ -1,54 +1,173 @@
 package com.kangmuse.app
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.InputType
+import android.text.format.DateUtils
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import android.widget.FrameLayout
-import android.widget.ListView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.kangmuse.app.data.Account
 import com.kangmuse.app.data.Store
+import com.kangmuse.app.vpn.VpnManager
+import com.kangmuse.app.web.SessionPool
 import com.kangmuse.app.web.WebProfiles
+import kotlinx.coroutines.launch
 
-class AccountsActivity : AppCompatActivity() {
+/** Home screen: account grid, quick actions and a short summary. */
+class AccountsActivity : TabActivity() {
 
     companion object {
-        const val EXTRA_SWITCH_TO = "switch_to"
-        const val EXTRA_WIPE = "wipe"
         const val EXTRA_ADD = "add"
     }
 
-    private lateinit var list: ListView
-    private lateinit var header: ListHeader
-    private lateinit var adapter: RowAdapter
-    private var accounts: List<Account> = emptyList()
+    override val tab = Tab.ACCOUNTS
+
+    private lateinit var grid: LinearLayout
+    private lateinit var tiles: LinearLayout
+    private var photoFor: String? = null
+
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val id = photoFor ?: return@registerForActivityResult
+        photoFor = null
+        if (uri != null) {
+            if (!Avatars.save(this, id, uri)) Toast.makeText(this, "Foto tidak bisa dipakai", Toast.LENGTH_SHORT).show()
+            refresh()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_list)
-        findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            title = getString(R.string.title_accounts)
-            setNavigationOnClickListener { finish() }
+        setContentView(R.layout.activity_home)
+        grid = findViewById(R.id.grid)
+        tiles = findViewById(R.id.tiles)
+        findViewById<View>(R.id.open_web).setOnClickListener { openAccount(Store.activeAccount().id) }
+        findViewById<View>(R.id.vpn_button).setOnClickListener { go(Tab.VPN) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { VpnManager.status.collect { refresh() } }
         }
-        list = findViewById(R.id.list)
-        header = ListHeader(layoutInflater.inflate(R.layout.list_header, list, false))
-        list.addHeaderView(header.view, null, false)
-        adapter = RowAdapter(this, emptyList())
-        list.adapter = adapter
-        findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
-            text = getString(R.string.add_account)
-            setOnClickListener { addAccount() }
-        }
-        list.setOnItemClickListener { _, _, pos, _ ->
-            accounts.getOrNull(pos - list.headerViewsCount)?.let { showOptions(it) }
-        }
-        refresh()
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_ADD, false)) addAccount()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_ADD, false)) addAccount()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        val accounts = Store.accounts().ifEmpty { listOf(Store.activeAccount()) }
+        val activeId = Store.activeAccount().id
+
+        // Quick VPN button
+        val vpnLabel = when (val s = VpnManager.status.value) {
+            is VpnManager.Status.On -> s.profileName
+            is VpnManager.Status.Connecting -> "Menyambung…"
+            is VpnManager.Status.Error -> "VPN gagal"
+            VpnManager.Status.Off -> Store.vpnProfile(Store.globalVpnId())?.name ?: "Atur VPN"
+        }
+        findViewById<MaterialButton>(R.id.vpn_button).apply {
+            text = vpnLabel
+            iconTint = ColorStateList.valueOf(
+                Ui.color(this@AccountsActivity, if (VpnManager.status.value is VpnManager.Status.On) R.color.ok else R.color.text)
+            )
+        }
+
+        // Summary
+        val week = Store.last7Days().sumOf { it.second }
+        findViewById<TextView>(R.id.summary_pill).text = "$week dibuka minggu ini"
+        val loggedIn = accounts.count { WebProfiles.hasSession(it.id) }
+        Ui.fillTiles(
+            tiles, listOf(
+                "Profil" to "${accounts.size} Akun",
+                "Punya sesi" to "$loggedIn/${accounts.size}",
+                "Tab hangat" to "${SessionPool.size} aktif",
+                "Total dibuka" to "${accounts.sumOf { it.openCount }}x",
+            )
+        )
+
+        // Grid, two per row, plus the "add" card
+        grid.removeAllViews()
+        val cards = accounts.map { accountCard(it, it.id == activeId) } + addCard()
+        cards.chunked(2).forEachIndexed { i, pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = Ui.dp(context, 12f) }
+            }
+            pair.forEachIndexed { j, v ->
+                (v.layoutParams as LinearLayout.LayoutParams).apply { if (j == 1) marginStart = Ui.dp(this@AccountsActivity, 12f) }
+                row.addView(v)
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = Ui.dp(this@AccountsActivity, 12f) })
+            grid.addView(row)
+        }
+
+        findViewById<TextView>(R.id.fallback_note).apply {
+            visibility = if (WebProfiles.multiProfileSupported) View.GONE else View.VISIBLE
+            text = "Android System WebView di HP ini belum mendukung multi-profil. Akun dipisah dengan mode cadangan dan tab hangat tidak tersedia. Perbarui Android System WebView dari Play Store."
+        }
+    }
+
+    private fun accountCard(a: Account, active: Boolean): View {
+        val v = layoutInflater.inflate(R.layout.item_account_card, grid, false)
+        Avatars.bind(v.findViewById(R.id.avatar_root), a)
+        v.findViewById<View>(R.id.active_badge).visibility = if (active) View.VISIBLE else View.GONE
+        v.findViewById<TextView>(R.id.name).text = a.name
+
+        val (status, colorRes) = when {
+            SessionPool.contains(a.id) -> "Tab hangat aktif" to R.color.ok
+            a.lastOpened > 0 -> "Terakhir " + DateUtils.getRelativeTimeSpanString(
+                a.lastOpened, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE
+            ) to R.color.text_muted
+            else -> "Belum pernah dibuka" to R.color.text_muted
+        }
+        v.findViewById<TextView>(R.id.status).text = status
+        v.findViewById<View>(R.id.status_dot).backgroundTintList = ColorStateList.valueOf(Ui.color(this, colorRes))
+
+        val vpn = Store.effectiveVpn(a)
+        v.findViewById<TextView>(R.id.vpn).apply {
+            val c = if (vpn != null) Ui.color(context, R.color.accent) else Ui.color(context, R.color.text_muted)
+            text = vpn?.let { "VPN · ${it.name}" } ?: "Tanpa VPN"
+            setTextColor(c)
+            backgroundTintList = ColorStateList.valueOf((c and 0x00FFFFFF) or 0x24000000)
+        }
+        v.setOnClickListener { openAccount(a.id) }
+        v.findViewById<View>(R.id.edit).setOnClickListener { showOptions(a) }
+        v.findViewById<View>(R.id.reset).setOnClickListener {
+            confirm("Reset ${a.name}?", "Cookie dan data login akun ini dihapus. Kamu perlu login ulang ke muse.ai.") {
+                SessionPool.close(a.id)
+                WebProfiles.clearAccountData(a.id, inUse = false)
+                Toast.makeText(this, "Login ${a.name} direset", Toast.LENGTH_SHORT).show()
+                refresh()
+            }
+        }
+        return v
+    }
+
+    private fun addCard(): View = layoutInflater.inflate(R.layout.item_add_card, grid, false).apply {
+        setOnClickListener { addAccount() }
+    }
+
+    private fun openAccount(id: String) {
+        Store.setActiveAccount(id)
+        startActivity(Intent(this, MainActivity::class.java))
     }
 
     private fun addAccount() {
@@ -59,88 +178,44 @@ class AccountsActivity : AppCompatActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Akun \"$name\" dibuat")
                 .setMessage("Buka sekarang untuk login ke muse.ai?")
-                .setPositiveButton("Buka") { _, _ -> finishWith(EXTRA_SWITCH_TO, acc.id) }
+                .setPositiveButton("Buka") { _, _ -> openAccount(acc.id) }
                 .setNegativeButton("Nanti", null)
                 .show()
         }
     }
 
-    private fun refresh() {
-        accounts = Store.accounts()
-        val activeId = Store.activeAccount().id
-        header.set(
-            iconRes = R.drawable.ic_people,
-            title = "Akun muse.ai",
-            value = "${accounts.size} akun",
-            body = "Setiap akun punya login, cookie dan penyimpanan sendiri, jadi semuanya tetap login. " +
-                "Ketuk akun untuk membuka, mengganti nama, atau mengatur VPN-nya." +
-                if (WebProfiles.multiProfileSupported) "" else
-                    "\n\n⚠ WebView di HP ini belum mendukung multi-profil; pemisahan akun memakai mode cadangan.",
-            section = "Daftar akun",
-            emptyText = null,
-        )
-        adapter.rows = accounts.map { a ->
-            val vpn = Store.effectiveVpn(a)
-            Row(
-                title = a.name,
-                subtitle = vpnLabel(a),
-                leadColor = Ui.avatarColor(a.id),
-                leadText = Ui.initials(a.name),
-                badges = buildList {
-                    if (a.id == activeId) add(Badge("Sedang dibuka", Ui.color(this@AccountsActivity, R.color.accent)))
-                    if (vpn != null) add(Badge("VPN " + vpn.type.label, Ui.color(this@AccountsActivity, R.color.ok)))
-                    else add(Badge("Tanpa VPN", Ui.color(this@AccountsActivity, R.color.text_muted)))
-                },
-                selected = a.id == activeId,
-            )
-        }
-        adapter.notifyDataSetChanged()
-    }
-
-    private fun vpnLabel(a: Account): String = when (a.vpn) {
-        Account.VPN_NONE -> "Tanpa VPN"
-        Account.VPN_GLOBAL -> "Ikuti VPN global" +
-            (Store.vpnProfile(Store.globalVpnId())?.let { " (${it.name})" } ?: " (belum diatur)")
-        else -> Store.vpnProfile(a.vpn)?.let { "VPN khusus: ${it.name} · ${it.type.label}" } ?: "Ikuti VPN global"
-    }
-
     private fun showOptions(a: Account) {
-        val isActive = a.id == Store.activeAccount().id
-        val options = listOf("Buka akun ini", "Ganti nama", "Atur VPN akun ini", "Keluar (hapus data login)", "Hapus akun")
+        val hasPhoto = Avatars.has(this, a.id)
+        val actions = buildList<Pair<String, () -> Unit>> {
+            add("Buka akun" to { openAccount(a.id) })
+            add("Ganti nama" to { promptName("Ganti nama", a.name) { Store.upsertAccount(a.copy(name = it)); refresh() } })
+            add("Pilih foto profil" to {
+                photoFor = a.id
+                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            })
+            if (hasPhoto) add("Hapus foto" to { Avatars.delete(this@AccountsActivity, a.id); refresh() })
+            add("Atur VPN akun ini" to { chooseVpn(a) })
+            add("Hapus akun" to { deleteAccount(a) })
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle(a.name)
-            .setItems(options.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> finishWith(EXTRA_SWITCH_TO, a.id)
-                    1 -> promptName("Ganti nama", a.name) { Store.upsertAccount(a.copy(name = it)); refresh() }
-                    2 -> chooseVpn(a)
-                    3 -> confirm("Hapus cookie & data login \"${a.name}\"? Anda perlu login ulang.") {
-                        if (isActive) finishWith(EXTRA_WIPE, a.id)
-                        else WebProfiles.clearAccountData(a.id, inUse = false)
-                    }
-                    4 -> {
-                        if (Store.accounts().size <= 1) {
-                            MaterialAlertDialogBuilder(this).setMessage("Minimal harus ada satu akun.")
-                                .setPositiveButton(R.string.ok, null).show()
-                        } else confirm("Hapus akun \"${a.name}\" beserta data loginnya?") {
-                            if (isActive) {
-                                val next = Store.accounts().first { it.id != a.id }
-                                Store.setActiveAccount(next.id)
-                                // MainActivity switches away first, then the profile can be deleted.
-                                setResult(RESULT_OK, Intent().putExtra(EXTRA_SWITCH_TO, next.id))
-                                Store.deleteAccount(a.id)
-                                pendingProfileDelete = a.id
-                                finish()
-                            } else {
-                                WebProfiles.clearAccountData(a.id, inUse = false)
-                                Store.deleteAccount(a.id)
-                                refresh()
-                            }
-                        }
-                    }
-                }
-            }
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
+    }
+
+    private fun deleteAccount(a: Account) {
+        if (Store.accounts().size <= 1) {
+            MaterialAlertDialogBuilder(this).setMessage("Minimal harus ada satu akun.")
+                .setPositiveButton(R.string.ok, null).show()
+            return
+        }
+        confirm("Hapus ${a.name}?", "Akun dan data loginnya dihapus dari HP ini.") {
+            SessionPool.close(a.id)
+            WebProfiles.clearAccountData(a.id, inUse = false)
+            Avatars.delete(this, a.id)
+            Store.deleteAccount(a.id)
+            refresh()
+        }
     }
 
     private fun chooseVpn(a: Account) {
@@ -159,15 +234,8 @@ class AccountsActivity : AppCompatActivity() {
                 d.dismiss()
                 refresh()
             }
-            .setNeutralButton("Tambah profil VPN…") { _, _ ->
-                startActivity(Intent(this, VpnActivity::class.java))
-            }
+            .setNeutralButton("Tambah profil VPN…") { _, _ -> go(Tab.VPN) }
             .show()
-    }
-
-    private fun finishWith(key: String, id: String) {
-        setResult(RESULT_OK, Intent().putExtra(key, id))
-        finish()
     }
 
     private fun promptName(title: String, initial: String, onOk: (String) -> Unit) {
@@ -196,22 +264,12 @@ class AccountsActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun confirm(message: String, onYes: () -> Unit) {
+    private fun confirm(title: String, message: String, onYes: () -> Unit) {
         MaterialAlertDialogBuilder(this)
+            .setTitle(title)
             .setMessage(message)
             .setPositiveButton(R.string.ok) { _, _ -> onYes() }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
-
-    override fun onResume() {
-        super.onResume()
-        refresh()
-    }
 }
-
-/**
- * Profile of a deleted active account; MainActivity removes it after its WebView
- * has switched to another account (a profile in use cannot be deleted).
- */
-var pendingProfileDelete: String? = null

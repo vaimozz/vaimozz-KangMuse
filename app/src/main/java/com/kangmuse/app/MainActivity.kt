@@ -39,6 +39,7 @@ import com.kangmuse.app.data.Store
 import com.kangmuse.app.data.VpnProfile
 import com.kangmuse.app.data.VpnType
 import com.kangmuse.app.vpn.VpnManager
+import com.kangmuse.app.web.SessionPool
 import com.kangmuse.app.web.WebProfiles
 import kotlinx.coroutines.launch
 
@@ -48,7 +49,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var container: FrameLayout
     private lateinit var statusView: View
-    private lateinit var avatar: TextView
+    private lateinit var avatarRoot: View
     private lateinit var accountName: TextView
     private lateinit var vpnDot: View
     private lateinit var vpnText: TextView
@@ -75,17 +76,6 @@ class MainActivity : AppCompatActivity() {
         fileCallback = null
     }
 
-    private val accountsScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val data = res.data
-        data?.getStringExtra(AccountsActivity.EXTRA_WIPE)?.let { wipeActiveAccount(it) }
-        data?.getStringExtra(AccountsActivity.EXTRA_SWITCH_TO)?.let { switchAccount(it) }
-        pendingProfileDelete?.let {
-            // The deleted account's WebView is gone now, so its profile can be removed.
-            WebProfiles.clearAccountData(it, inUse = false)
-            pendingProfileDelete = null
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -93,7 +83,8 @@ class MainActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         container = findViewById(R.id.web_container)
         statusView = findViewById(R.id.status)
-        avatar = findViewById(R.id.avatar)
+        avatarRoot = findViewById(R.id.avatar_root)
+        toolbar.setNavigationOnClickListener { finish() }
         accountName = findViewById(R.id.account_name)
         vpnDot = findViewById(R.id.vpn_dot)
         vpnText = findViewById(R.id.vpn_text)
@@ -106,7 +97,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_switch -> showAccountSwitcher()
-                R.id.action_accounts -> accountsScreen.launch(Intent(this, AccountsActivity::class.java))
+                R.id.action_accounts -> goHome(add = false)
                 R.id.action_vpn -> startActivity(Intent(this, VpnActivity::class.java))
                 R.id.action_home -> webView?.loadUrl(WebProfiles.HOME)
                 R.id.action_reload -> if (webView == null) startSession() else webView?.reload()
@@ -158,6 +149,9 @@ class MainActivity : AppCompatActivity() {
         val vpn = Store.effectiveVpn(account)
         bindAccountHeader(account)
         updateSubtitle()
+        // Tabs that were created behind another VPN must not keep running behind this one.
+        retireIncompatible(vpn?.id)
+        window.decorView.keepScreenOn = Store.getBool(Store.KEY_SCREEN_ON, true)
 
         when {
             vpn == null -> lifecycleScope.launch {
@@ -184,6 +178,7 @@ class MainActivity : AppCompatActivity() {
             }
             else -> withVpnPermission { granted ->
                 if (!granted) {
+                    closeAllTabs()
                     showStatus(StatusKind.ERROR, "Izin VPN ditolak", "Akun ini memakai VPN \"${vpn.name}\", jadi muse.ai tidak dibuka tanpa VPN. Izinkan koneksi VPN untuk melanjutkan.")
                     sessionAccountId = account.id
                     sessionVpnId = vpn.id
@@ -196,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                         openWeb(account, vpn)
                     } catch (e: Exception) {
                         // Do not silently fall back to a direct connection.
-                        destroyWebView(saveCookies = true)
+                        closeAllTabs()
                         showStatus(StatusKind.ERROR, "VPN gagal tersambung", "\"${vpn.name}\": ${e.message ?: "kesalahan tidak diketahui"}\n\nPeriksa konfigurasi di menu VPN, lalu coba lagi.")
                         sessionAccountId = account.id
                         sessionVpnId = vpn.id
@@ -217,46 +212,66 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWeb(account: Account, vpn: VpnProfile?) {
-        val sameAccount = webView != null && sessionAccountId == account.id
         sessionAccountId = account.id
         sessionVpnId = vpn?.id
         statusView.visibility = View.GONE
-        if (sameAccount) {
-            webView?.reload()
-            return
+        val current = webView
+        val pooled = SessionPool.get(account.id)
+        if (current != null && current === pooled?.webView) return // already showing
+
+        // Put the current tab aside (or close it when warm tabs are off).
+        if (current != null) {
+            container.removeView(current)
+            webView = null
+            val owner = SessionPool.all().firstOrNull { it.webView === current }?.accountId
+            if (owner != null && !SessionPool.enabled) SessionPool.close(owner)
         }
-        destroyWebView(saveCookies = true)
-        val wv = createWebView(account)
-        webView = wv
+
+        val wv = pooled?.webView ?: createWebView(account).also {
+            SessionPool.put(SessionPool.Tab(account.id, it, vpn?.id, System.currentTimeMillis()))
+            it.loadUrl(WebProfiles.HOME)
+        }
+        SessionPool.rebase(wv, this)
+        bindClients(wv)
+        (wv.parent as? ViewGroup)?.removeView(wv)
         container.addView(wv, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        wv.loadUrl(WebProfiles.HOME)
+        webView = wv
+        SessionPool.trim(keep = account.id)
+        Store.recordOpen(account.id)
         if (!WebProfiles.multiProfileSupported) {
             Toast.makeText(this, "WebView lama: pemisahan akun memakai mode cadangan. Perbarui Android System WebView untuk hasil terbaik.", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun destroyWebView(saveCookies: Boolean) {
-        val wv = webView ?: return
-        val id = sessionAccountId
-        if (saveCookies && id != null) WebProfiles.detach(id)
-        container.removeView(wv)
-        wv.stopLoading()
-        wv.destroy()
+    /** Closes warm tabs whose VPN differs from [vpnId], including the visible one if needed. */
+    private fun retireIncompatible(vpnId: String?) {
+        val visibleOwner = SessionPool.all().firstOrNull { it.webView === webView }?.accountId
+        val closed = SessionPool.closeIncompatible(vpnId)
+        if (visibleOwner != null && visibleOwner in closed) {
+            WebProfiles.detach(visibleOwner)
+            webView = null
+        }
+    }
+
+    private fun closeAllTabs() {
+        sessionAccountId?.let { WebProfiles.detach(it) }
+        SessionPool.closeAll()
         webView = null
     }
 
     private fun switchAccount(id: String) {
         if (Store.accounts().none { it.id == id }) return
-        destroyWebView(saveCookies = true)
+        sessionAccountId?.let { WebProfiles.detach(it) }
         Store.setActiveAccount(id)
         startSession()
     }
 
-    private fun wipeActiveAccount(id: String) {
-        if (sessionAccountId == id) destroyWebView(saveCookies = false)
-        WebProfiles.clearAccountData(id, inUse = false)
-        Toast.makeText(this, "Data login akun dihapus", Toast.LENGTH_SHORT).show()
-        startSession()
+    private fun goHome(add: Boolean) {
+        startActivity(
+            Intent(this, AccountsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(AccountsActivity.EXTRA_ADD, add)
+        )
     }
 
     private enum class StatusKind { LOADING, INFO, ERROR }
@@ -278,8 +293,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindAccountHeader(account: Account) {
         accountName.text = account.name
-        avatar.text = Ui.initials(account.name)
-        avatar.backgroundTintList = ColorStateList.valueOf(Ui.avatarColor(account.id))
+        Avatars.bind(avatarRoot, account)
     }
 
     private fun updateSubtitle() {
@@ -325,11 +339,11 @@ class MainActivity : AppCompatActivity() {
         }
         content.findViewById<View>(R.id.manage).setOnClickListener {
             sheet.dismiss()
-            accountsScreen.launch(Intent(this, AccountsActivity::class.java))
+            goHome(add = false)
         }
         content.findViewById<View>(R.id.add).setOnClickListener {
             sheet.dismiss()
-            accountsScreen.launch(Intent(this, AccountsActivity::class.java).putExtra(AccountsActivity.EXTRA_ADD, true))
+            goHome(add = true)
         }
         sheet.setContentView(content)
         sheet.show()
@@ -349,7 +363,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(account: Account): WebView {
-        val wv = WebView(this)
+        val wv = SessionPool.newWebView(this)
         WebProfiles.attach(wv, account.id) // must happen before any load
         wv.settings.apply {
             javaScriptEnabled = true
@@ -362,9 +376,14 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = false
             allowContentAccess = true
             setSupportMultipleWindows(false)
+            if (Store.getBool(Store.KEY_DESKTOP)) userAgentString = DESKTOP_UA
         }
         WebProfiles.cookieManagerFor(wv).setAcceptThirdPartyCookies(wv, true)
+        return wv
+    }
 
+    /** (Re)installs callbacks that point at this activity. */
+    private fun bindClients(wv: WebView) {
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
@@ -448,7 +467,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Gagal mengunduh: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }
-        return wv
     }
 
     private fun hideCustomView() {
@@ -466,7 +484,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        destroyWebView(saveCookies = true)
+        val wv = webView
+        if (wv != null) {
+            container.removeView(wv)
+            val owner = SessionPool.all().firstOrNull { it.webView === wv }?.accountId
+            if (owner != null && !SessionPool.enabled) {
+                WebProfiles.detach(owner)
+                SessionPool.close(owner)
+            }
+        }
+        webView = null
+        // Warm tabs outlive this screen: point them at the application, drop activity callbacks.
+        SessionPool.all().forEach {
+            SessionPool.rebase(it.webView, applicationContext)
+            it.webView.webChromeClient = null
+            it.webView.webViewClient = WebViewClient()
+            it.webView.setDownloadListener(null)
+        }
         super.onDestroy()
+    }
+
+    companion object {
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }

@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="@drawable/bg_app"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
@@ -12,7 +12,10 @@
         style="@style/Toolbar.KangMuse"
         android:layout_width="match_parent"
         android:layout_height="64dp"
-        app:contentInsetStart="12dp">
+        app:contentInsetStart="0dp"
+        app:contentInsetStartWithNavigation="0dp"
+        app:navigationIcon="@drawable/ic_back"
+        app:navigationIconTint="#FFFFFF">
 
         <LinearLayout
             android:id="@+id/account_button"
@@ -23,15 +26,10 @@
             android:orientation="horizontal"
             android:paddingEnd="8dp">
 
-            <TextView
-                android:id="@+id/avatar"
+            <include
+                layout="@layout/view_avatar"
                 android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_circle"
-                android:gravity="center"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:layout_height="38dp" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -116,7 +114,7 @@
             android:id="@+id/status"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/bg"
+            android:background="@drawable/bg_app"
             android:gravity="center"
             android:orientation="vertical"
             android:padding="32dp"
