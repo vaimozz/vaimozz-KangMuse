@@ -9,10 +9,9 @@ import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -33,7 +32,8 @@ import kotlinx.coroutines.launch
 class VpnActivity : AppCompatActivity() {
 
     private lateinit var list: ListView
-    private lateinit var header: TextView
+    private lateinit var header: ListHeader
+    private lateinit var adapter: RowAdapter
     private var profiles: List<VpnProfile> = emptyList()
     private var pendingConnect: VpnProfile? = null
 
@@ -55,12 +55,15 @@ class VpnActivity : AppCompatActivity() {
             title = getString(R.string.title_vpn)
             setNavigationOnClickListener { finish() }
         }
-        header = findViewById(R.id.header)
         list = findViewById(R.id.list)
+        header = ListHeader(layoutInflater.inflate(R.layout.list_header, list, false))
+        list.addHeaderView(header.view, null, false)
+        adapter = RowAdapter(this, emptyList())
+        list.adapter = adapter
         findViewById<ExtendedFloatingActionButton>(R.id.fab).apply {
             text = "Tambah VPN"
             setOnClickListener {
-                AlertDialog.Builder(this@VpnActivity)
+                MaterialAlertDialogBuilder(this@VpnActivity)
                     .setTitle("Tambah profil VPN")
                     .setItems(arrayOf(getString(R.string.import_file), getString(R.string.paste_config))) { _, which ->
                         if (which == 0) importFile.launch(arrayOf("*/*")) else pasteDialog()
@@ -68,7 +71,9 @@ class VpnActivity : AppCompatActivity() {
                     .show()
             }
         }
-        list.setOnItemClickListener { _, _, pos, _ -> showOptions(profiles[pos]) }
+        list.setOnItemClickListener { _, _, pos, _ ->
+            profiles.getOrNull(pos - list.headerViewsCount)?.let { showOptions(it) }
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -81,31 +86,47 @@ class VpnActivity : AppCompatActivity() {
         profiles = Store.vpnProfiles()
         val global = Store.vpnProfile(Store.globalVpnId())
         val status = when (val s = VpnManager.status.value) {
-            VpnManager.Status.Off -> "Tidak ada VPN yang aktif"
+            VpnManager.Status.Off -> "Tidak ada VPN yang tersambung"
             is VpnManager.Status.Connecting -> "Menghubungkan ${s.profileName}…"
-            is VpnManager.Status.On -> "Aktif: ${s.profileName}"
+            is VpnManager.Status.On -> "Tersambung: ${s.profileName}"
             is VpnManager.Status.Error -> "Gagal: ${s.profileName} (${s.message})"
         }
-        header.text = buildString {
-            append("VPN global (dipakai semua akun yang memilih \"Ikuti VPN global\"): ")
-            append(global?.name ?: "tidak ada")
-            append("\nStatus: ").append(status)
-            append("\n\nVPN hanya mengalihkan lalu lintas aplikasi ini, bukan seluruh HP. ")
-            append("WireGuard berjalan langsung di aplikasi; OpenVPN dibuka lewat aplikasi OpenVPN terpisah.")
-            if (profiles.isEmpty()) append("\n\nBelum ada profil. Tekan \"Tambah VPN\" untuk mengimpor file .conf (WireGuard) atau .ovpn (OpenVPN) dari penyedia VPN Anda.")
-        }
+        header.set(
+            iconRes = R.drawable.ic_shield,
+            title = "VPN global",
+            value = global?.name ?: "Belum diatur",
+            body = "$status\n\nVPN global dipakai akun yang memilih \"Ikuti VPN global\". " +
+                "Lalu lintas yang dialihkan hanya milik aplikasi ini, bukan seluruh HP.",
+            section = "Profil VPN",
+            emptyText = if (profiles.isEmpty())
+                "Belum ada profil VPN.\nTekan \"Tambah VPN\" untuk mengimpor file .conf (WireGuard) " +
+                    "atau .ovpn (OpenVPN) dari penyedia VPN Anda." else null,
+        )
         val activeId = VpnManager.activeProfileId
         val accounts = Store.accounts()
-        list.adapter = TwoLineAdapter(this, profiles.map { p ->
-            val tags = buildList {
-                add(p.type.label)
-                if (p.id == global?.id) add("global")
-                if (p.id == activeId) add("terhubung")
-                val users = accounts.filter { it.vpn == p.id }.map { it.name }
-                if (users.isNotEmpty()) add("akun: " + users.joinToString())
-            }
-            p.name to tags.joinToString(" · ")
-        })
+        val ok = Ui.color(this, R.color.ok)
+        val brand = Ui.color(this, R.color.brand)
+        val accent = Ui.color(this, R.color.accent)
+        val muted = Ui.color(this, R.color.text_muted)
+        adapter.rows = profiles.map { p ->
+            val users = accounts.filter { it.vpn == p.id }.map { it.name }
+            Row(
+                title = p.name,
+                subtitle = when (p.type) {
+                    VpnType.WIREGUARD -> "WireGuard · berjalan di dalam aplikasi"
+                    VpnType.OPENVPN -> "OpenVPN · lewat aplikasi OpenVPN"
+                } + if (users.isNotEmpty()) "\nAkun: " + users.joinToString() else "",
+                leadColor = if (p.type == VpnType.WIREGUARD) 0xFF7C3AED.toInt() else 0xFFEA580C.toInt(),
+                leadIcon = R.drawable.ic_key,
+                badges = buildList {
+                    if (p.id == activeId) add(Badge("● Tersambung", ok))
+                    if (p.id == global?.id) add(Badge("Global", accent))
+                    add(Badge(p.type.label, if (p.type == VpnType.WIREGUARD) brand else muted))
+                },
+                selected = p.id == activeId,
+            )
+        }
+        adapter.notifyDataSetChanged()
     }
 
     private fun showOptions(p: VpnProfile) {
@@ -122,7 +143,7 @@ class VpnActivity : AppCompatActivity() {
             }
             VpnType.OPENVPN -> actions += "Buka di aplikasi OpenVPN" to {
                 if (!VpnManager.openInOpenVpnApp(this, p)) {
-                    AlertDialog.Builder(this)
+                    MaterialAlertDialogBuilder(this)
                         .setMessage("Aplikasi OpenVPN belum terpasang. Pasang \"OpenVPN for Android\"?")
                         .setPositiveButton("Buka Play Store") { _, _ ->
                             runCatching { startActivity(VpnManager.openVpnStoreIntent()) }
@@ -132,7 +153,7 @@ class VpnActivity : AppCompatActivity() {
             }
         }
         actions += getString(R.string.delete) to {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setMessage("Hapus profil VPN \"${p.name}\"?")
                 .setPositiveButton(R.string.delete) { _, _ ->
                     lifecycleScope.launch {
@@ -143,7 +164,7 @@ class VpnActivity : AppCompatActivity() {
                 }
                 .setNegativeButton(R.string.cancel, null).show()
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("${p.name} · ${p.type.label}")
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .show()
@@ -152,7 +173,7 @@ class VpnActivity : AppCompatActivity() {
     private fun assignToAccount(p: VpnProfile) {
         val accounts = Store.accounts()
         val checked = accounts.map { it.vpn == p.id }.toBooleanArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Akun yang memakai ${p.name}")
             .setMultiChoiceItems(accounts.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
             .setPositiveButton(R.string.save) { _, _ ->
@@ -182,7 +203,7 @@ class VpnActivity : AppCompatActivity() {
                 VpnManager.connect(p)
                 Toast.makeText(this@VpnActivity, "Terhubung: ${p.name}", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                AlertDialog.Builder(this@VpnActivity)
+                MaterialAlertDialogBuilder(this@VpnActivity)
                     .setTitle("Gagal terhubung")
                     .setMessage(e.message ?: e.toString())
                     .setPositiveButton(R.string.ok, null).show()
@@ -230,7 +251,7 @@ class VpnActivity : AppCompatActivity() {
             addView(nameInput)
             addView(configInput)
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.paste_config)
             .setView(box)
             .setPositiveButton(R.string.save) { _, _ ->
@@ -243,7 +264,7 @@ class VpnActivity : AppCompatActivity() {
     private fun addProfile(name: String, text: String) {
         val type = VpnProfile.detectType(text)
         if (type == null) {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setTitle("Format tidak dikenali")
                 .setMessage("File harus berupa konfigurasi WireGuard (.conf, berisi [Interface] dan [Peer]) atau OpenVPN (.ovpn).")
                 .setPositiveButton(R.string.ok, null).show()
@@ -253,7 +274,7 @@ class VpnActivity : AppCompatActivity() {
             try {
                 VpnManager.validateWireGuard(text)
             } catch (e: Exception) {
-                AlertDialog.Builder(this)
+                MaterialAlertDialogBuilder(this)
                     .setTitle("Konfigurasi WireGuard tidak valid")
                     .setMessage(e.message ?: e.toString())
                     .setPositiveButton(R.string.ok, null).show()
@@ -263,7 +284,7 @@ class VpnActivity : AppCompatActivity() {
         val profile = VpnProfile(Store.newId(), name, type, text)
         Store.addVpnProfile(profile)
         if (Store.globalVpnId() == null) {
-            AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder(this)
                 .setMessage("Profil \"$name\" ditambahkan. Jadikan VPN global untuk semua akun?")
                 .setPositiveButton("Ya") { _, _ -> Store.setGlobalVpn(profile.id); refresh() }
                 .setNegativeButton("Tidak", null).show()

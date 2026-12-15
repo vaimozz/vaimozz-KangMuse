@@ -19,11 +19,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.content.res.ColorStateList
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -43,7 +47,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var progress: LinearProgressIndicator
     private lateinit var container: FrameLayout
-    private lateinit var statusText: TextView
+    private lateinit var statusView: View
+    private lateinit var avatar: TextView
+    private lateinit var accountName: TextView
+    private lateinit var vpnDot: View
+    private lateinit var vpnText: TextView
 
     private var webView: WebView? = null
     private var sessionAccountId: String? = null
@@ -84,7 +92,15 @@ class MainActivity : AppCompatActivity() {
         toolbar = findViewById(R.id.toolbar)
         progress = findViewById(R.id.progress)
         container = findViewById(R.id.web_container)
-        statusText = findViewById(R.id.status)
+        statusView = findViewById(R.id.status)
+        avatar = findViewById(R.id.avatar)
+        accountName = findViewById(R.id.account_name)
+        vpnDot = findViewById(R.id.vpn_dot)
+        vpnText = findViewById(R.id.vpn_text)
+        findViewById<View>(R.id.status_primary).setOnClickListener { startSession() }
+        findViewById<View>(R.id.status_secondary).setOnClickListener {
+            startActivity(Intent(this, VpnActivity::class.java))
+        }
 
         toolbar.inflateMenu(R.menu.main)
         toolbar.setOnMenuItemClickListener { item ->
@@ -97,7 +113,7 @@ class MainActivity : AppCompatActivity() {
             }
             true
         }
-        toolbar.setOnClickListener { showAccountSwitcher() }
+        findViewById<View>(R.id.account_button).setOnClickListener { showAccountSwitcher() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -140,7 +156,7 @@ class MainActivity : AppCompatActivity() {
     private fun startSession() {
         val account = Store.activeAccount()
         val vpn = Store.effectiveVpn(account)
-        toolbar.title = account.name
+        bindAccountHeader(account)
         updateSubtitle()
 
         when {
@@ -150,7 +166,7 @@ class MainActivity : AppCompatActivity() {
             }
             vpn.type == VpnType.OPENVPN -> lifecycleScope.launch {
                 VpnManager.disconnect()
-                AlertDialog.Builder(this@MainActivity)
+                MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle("OpenVPN: ${vpn.name}")
                     .setMessage(
                         "Profil OpenVPN dijalankan oleh aplikasi OpenVPN terpisah. " +
@@ -159,7 +175,7 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Lanjutkan") { _, _ -> openWeb(account, vpn) }
                     .setNeutralButton("Buka OpenVPN") { _, _ ->
                         if (!VpnManager.openInOpenVpnApp(this@MainActivity, vpn)) offerOpenVpnInstall()
-                        showStatus("Hubungkan OpenVPN, lalu tekan Muat ulang.")
+                        showStatus(StatusKind.INFO, "Sambungkan OpenVPN", "Hubungkan profil \"${vpn.name}\" di aplikasi OpenVPN, lalu tekan Coba lagi.")
                         sessionAccountId = account.id
                         sessionVpnId = vpn.id
                     }
@@ -168,20 +184,20 @@ class MainActivity : AppCompatActivity() {
             }
             else -> withVpnPermission { granted ->
                 if (!granted) {
-                    showStatus("Izin VPN ditolak. Akun ini disetel memakai VPN \"${vpn.name}\", jadi halaman tidak dibuka tanpa VPN.\n\nTekan Muat ulang untuk mencoba lagi.")
+                    showStatus(StatusKind.ERROR, "Izin VPN ditolak", "Akun ini memakai VPN \"${vpn.name}\", jadi muse.ai tidak dibuka tanpa VPN. Izinkan koneksi VPN untuk melanjutkan.")
                     sessionAccountId = account.id
                     sessionVpnId = vpn.id
                     return@withVpnPermission
                 }
                 lifecycleScope.launch {
-                    showStatus("Menghubungkan VPN \"${vpn.name}\"…")
+                    showStatus(StatusKind.LOADING, "Menghubungkan VPN", "Menyambungkan \"${vpn.name}\" untuk ${account.name}…")
                     try {
                         VpnManager.connect(vpn)
                         openWeb(account, vpn)
                     } catch (e: Exception) {
                         // Do not silently fall back to a direct connection.
                         destroyWebView(saveCookies = true)
-                        showStatus("VPN \"${vpn.name}\" gagal terhubung:\n${e.message}\n\nPeriksa konfigurasi di menu VPN, lalu tekan Muat ulang.")
+                        showStatus(StatusKind.ERROR, "VPN gagal tersambung", "\"${vpn.name}\": ${e.message ?: "kesalahan tidak diketahui"}\n\nPeriksa konfigurasi di menu VPN, lalu coba lagi.")
                         sessionAccountId = account.id
                         sessionVpnId = vpn.id
                     }
@@ -204,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         val sameAccount = webView != null && sessionAccountId == account.id
         sessionAccountId = account.id
         sessionVpnId = vpn?.id
-        statusText.visibility = View.GONE
+        statusView.visibility = View.GONE
         if (sameAccount) {
             webView?.reload()
             return
@@ -243,52 +259,84 @@ class MainActivity : AppCompatActivity() {
         startSession()
     }
 
-    private fun showStatus(text: String) {
-        statusText.text = text
-        statusText.visibility = View.VISIBLE
-        statusText.bringToFront()
+    private enum class StatusKind { LOADING, INFO, ERROR }
+
+    private fun showStatus(kind: StatusKind, title: String, message: String) {
+        val icon = findViewById<ImageView>(R.id.status_icon)
+        val spinner = findViewById<View>(R.id.status_spinner)
+        icon.setImageResource(if (kind == StatusKind.ERROR) R.drawable.ic_wifi_off else R.drawable.ic_shield)
+        icon.imageTintList = ColorStateList.valueOf(
+            Ui.color(this, if (kind == StatusKind.ERROR) R.color.err else R.color.brand)
+        )
+        spinner.visibility = if (kind == StatusKind.LOADING) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.status_buttons).visibility = if (kind == StatusKind.LOADING) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.status_title).text = title
+        findViewById<TextView>(R.id.status_message).text = message
+        statusView.visibility = View.VISIBLE
+        statusView.bringToFront()
+    }
+
+    private fun bindAccountHeader(account: Account) {
+        accountName.text = account.name
+        avatar.text = Ui.initials(account.name)
+        avatar.backgroundTintList = ColorStateList.valueOf(Ui.avatarColor(account.id))
     }
 
     private fun updateSubtitle() {
         val acc = Store.activeAccount()
+        bindAccountHeader(acc)
         val wanted = Store.effectiveVpn(acc)
-        toolbar.subtitle = when (val s = VpnManager.status.value) {
-            is VpnManager.Status.On -> "VPN: ${s.profileName} (aktif)"
-            is VpnManager.Status.Connecting -> "VPN: menghubungkan ${s.profileName}…"
-            is VpnManager.Status.Error -> "VPN gagal: ${s.profileName}"
+        val (text, colorRes) = when (val s = VpnManager.status.value) {
+            is VpnManager.Status.On -> "VPN ${s.profileName}" to R.color.ok
+            is VpnManager.Status.Connecting -> "Menghubungkan ${s.profileName}…" to R.color.warn
+            is VpnManager.Status.Error -> "VPN gagal · ${s.profileName}" to R.color.err
             VpnManager.Status.Off -> when {
-                wanted == null -> "Tanpa VPN"
-                wanted.type == VpnType.OPENVPN -> "VPN: ${wanted.name} (OpenVPN eksternal)"
-                else -> "VPN: ${wanted.name} (mati)"
+                wanted == null -> "Tanpa VPN" to R.color.text_muted
+                wanted.type == VpnType.OPENVPN -> "OpenVPN · ${wanted.name}" to R.color.accent
+                else -> "VPN mati · ${wanted.name}" to R.color.err
             }
         }
+        vpnText.text = text
+        vpnDot.backgroundTintList = ColorStateList.valueOf(Ui.color(this, colorRes))
+        toolbar.menu.findItem(R.id.action_vpn)?.iconTintList =
+            ColorStateList.valueOf(Ui.color(this, if (VpnManager.status.value is VpnManager.Status.On) R.color.ok else R.color.text))
     }
 
     private fun showAccountSwitcher() {
-        val accounts = Store.accounts()
+        val sheet = BottomSheetDialog(this)
+        val content = layoutInflater.inflate(R.layout.sheet_accounts, null)
+        val rows = content.findViewById<LinearLayout>(R.id.rows)
         val activeId = Store.activeAccount().id
-        val labels = accounts.map { a ->
-            val vpn = when (a.vpn) {
-                Account.VPN_NONE -> "tanpa VPN"
-                Account.VPN_GLOBAL -> Store.vpnProfile(Store.globalVpnId())?.let { "VPN global: ${it.name}" } ?: "tanpa VPN"
-                else -> Store.vpnProfile(a.vpn)?.let { "VPN: ${it.name}" } ?: "VPN global"
+        Store.accounts().forEach { a ->
+            val vpn = Store.effectiveVpn(a)
+            val v = layoutInflater.inflate(R.layout.item_row, rows, false)
+            bindRow(v, Row(
+                title = a.name,
+                subtitle = vpn?.let { "VPN: ${it.name} · ${it.type.label}" } ?: "Tanpa VPN",
+                leadColor = Ui.avatarColor(a.id),
+                leadText = Ui.initials(a.name),
+                selected = a.id == activeId,
+            ))
+            v.setOnClickListener {
+                sheet.dismiss()
+                if (a.id != activeId) switchAccount(a.id)
             }
-            (if (a.id == activeId) "✓ " else "   ") + a.name + "  ·  " + vpn
-        } + "+ Tambah / kelola akun"
-        AlertDialog.Builder(this)
-            .setTitle("Pilih akun muse.ai")
-            .setItems(labels.toTypedArray()) { _, which ->
-                if (which == accounts.size) {
-                    accountsScreen.launch(Intent(this, AccountsActivity::class.java))
-                } else if (accounts[which].id != activeId) {
-                    switchAccount(accounts[which].id)
-                }
-            }
-            .show()
+            rows.addView(v)
+        }
+        content.findViewById<View>(R.id.manage).setOnClickListener {
+            sheet.dismiss()
+            accountsScreen.launch(Intent(this, AccountsActivity::class.java))
+        }
+        content.findViewById<View>(R.id.add).setOnClickListener {
+            sheet.dismiss()
+            accountsScreen.launch(Intent(this, AccountsActivity::class.java).putExtra(AccountsActivity.EXTRA_ADD, true))
+        }
+        sheet.setContentView(content)
+        sheet.show()
     }
 
     private fun offerOpenVpnInstall() {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setMessage("Aplikasi OpenVPN belum terpasang. Pasang \"OpenVPN for Android\" dari Play Store?")
             .setPositiveButton("Buka Play Store") { _, _ ->
                 try { startActivity(VpnManager.openVpnStoreIntent()) } catch (_: ActivityNotFoundException) {}
