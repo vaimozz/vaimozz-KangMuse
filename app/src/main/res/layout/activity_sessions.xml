@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app"
+    android:fitsSystemWindows="true">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="104dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="24dp">
+            <TextView style="@style/PageTitle" android:text="Sesi" />
+            <TextView style="@style/PageSubtitle" android:text="Tab akun yang tetap terbuka di latar belakang" />
+
+            <LinearLayout style="@style/Card">
+                <TextView style="@style/CardTitle" android:text="Tab hangat" />
+                <TextView
+                    android:id="@+id/warm_desc"
+                    style="@style/CardBody" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/warm_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton android:id="@+id/warm_0" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Mati" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/warm_1" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="1" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/warm_2" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="2" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/warm_3" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="3" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <TextView style="@style/SectionLabel" android:layout_width="0dp" android:layout_weight="1" android:text="TAB TERBUKA" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/close_all"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="Tutup semua"
+                    android:textColor="@color/err" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="-16dp"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_glass_tile"
+                android:gravity="center"
+                android:lineSpacingExtra="3dp"
+                android:padding="20dp"
+                android:textColor="@color/text_muted" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <include layout="@layout/view_nav" />
+</FrameLayout>

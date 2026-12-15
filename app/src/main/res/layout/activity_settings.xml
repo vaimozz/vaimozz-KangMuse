@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app"
+    android:fitsSystemWindows="true">
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="104dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="24dp">
+            <TextView style="@style/PageTitle" android:text="Setelan" />
+            <TextView style="@style/PageSubtitle" android:text="Atur cara aplikasi membuka muse.ai" />
+
+            <LinearLayout style="@style/Card">
+                <TextView style="@style/CardTitle" android:text="Browser" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/desktop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Mode desktop"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+                <TextView style="@style/CardBody" android:layout_marginTop="0dp" android:text="Tampilkan muse.ai versi komputer. Berlaku untuk tab yang baru dibuka." />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/screen_on"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Layar tetap menyala"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+                <TextView style="@style/CardBody" android:layout_marginTop="0dp" android:text="Layar tidak mati saat muse.ai terbuka, misalnya ketika menonton atau mengunggah video." />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+                <TextView style="@style/CardTitle" android:text="Data" />
+                <TextView style="@style/CardBody" android:text="Semua data hanya tersimpan di HP ini. Backup Android dimatikan karena konfigurasi VPN berisi kunci rahasia." />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/reset_stats"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="14dp"
+                    android:text="Reset statistik Monitor"
+                    android:textColor="#FFFFFF"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="#2E3542" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/close_tabs"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="8dp"
+                    android:text="Tutup semua tab hangat"
+                    android:textColor="#FFFFFF"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="#2E3542" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/reset_all"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="8dp"
+                    android:text="Reset login semua akun"
+                    android:textColor="@color/err"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="#55FF5C7A" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Card">
+                <TextView style="@style/CardTitle" android:text="Tentang" />
+                <TextView android:id="@+id/about" style="@style/CardBody" />
+            </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <include layout="@layout/view_nav" />
+</FrameLayout>

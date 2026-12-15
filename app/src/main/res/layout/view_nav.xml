@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/nav"
+    android:layout_width="match_parent"
+    android:layout_height="68dp"
+    android:layout_gravity="bottom"
+    android:layout_marginHorizontal="12dp"
+    android:layout_marginBottom="12dp"
+    android:background="@drawable/bg_nav"
+    android:elevation="10dp"
+    android:orientation="horizontal"
+    android:padding="6dp">
+
+    <LinearLayout android:id="@+id/nav_accounts" style="@style/NavItem">
+        <ImageView style="@style/NavIcon" android:src="@drawable/ic_person" />
+        <TextView style="@style/NavLabel" android:text="Akun" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/nav_monitor" style="@style/NavItem">
+        <ImageView style="@style/NavIcon" android:src="@drawable/ic_pulse" />
+        <TextView style="@style/NavLabel" android:text="Monitor" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/nav_sessions" style="@style/NavItem">
+        <ImageView style="@style/NavIcon" android:src="@drawable/ic_tabs" />
+        <TextView style="@style/NavLabel" android:text="Sesi" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/nav_vpn" style="@style/NavItem">
+        <ImageView style="@style/NavIcon" android:src="@drawable/ic_shield" />
+        <TextView style="@style/NavLabel" android:text="VPN" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/nav_settings" style="@style/NavItem">
+        <ImageView style="@style/NavIcon" android:src="@drawable/ic_settings" />
+        <TextView style="@style/NavLabel" android:text="Setelan" />
+    </LinearLayout>
+</LinearLayout>
