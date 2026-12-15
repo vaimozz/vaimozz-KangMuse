@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 class OpenVpnSetup(private val activity: ComponentActivity) {
     private var waiting: CompletableDeferred<Boolean>? = null
     private val launcher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        waiting?.complete(it.resultCode == ComponentActivity.RESULT_OK)
+        waiting?.complete(it.resultCode == android.app.Activity.RESULT_OK)
         waiting = null
     }
 
