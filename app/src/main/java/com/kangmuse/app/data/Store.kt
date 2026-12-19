@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.util.UUID
+import com.kangmuse.app.vpn.VpnGate
 
 /**
  * Tiny persistence layer on app-private SharedPreferences.
@@ -84,7 +85,16 @@ object Store {
         return (0 until arr.length()).map { VpnProfile.fromJson(arr.getJSONObject(it)) }
     }
 
-    fun vpnProfile(id: String?): VpnProfile? = id?.let { pid -> vpnProfiles().firstOrNull { it.id == pid } }
+    fun vpnProfile(id: String?): VpnProfile? {
+        if (id == null) return null
+        if (id.startsWith(VpnProfile.AUTO_PREFIX)) {
+            val cc = id.removePrefix(VpnProfile.AUTO_PREFIX)
+            return VpnProfile(id, "${VpnGate.flagOf(cc)} ${VpnGate.countryName(cc)}", VpnType.AUTO, "")
+        }
+        return vpnProfiles().firstOrNull { it.id == id }
+    }
+
+    fun autoId(countryCode: String) = VpnProfile.AUTO_PREFIX + countryCode
 
     fun addVpnProfile(profile: VpnProfile) {
         val arr = JSONArray().apply {
@@ -161,4 +171,47 @@ object Store {
         prefs.edit().remove(KEY_DAILY).remove(KEY_DAILY_ACC).apply()
         accounts().forEach { upsertAccount(it.copy(openCount = 0)) }
     }
+
+    // ---- Muse Talk ----
+
+    fun talkConfig(): com.kangmuse.app.talk.TalkClient.Config? {
+        val name = prefs.getString("talk_name", null) ?: return null
+        val url = prefs.getString("talk_url", null) ?: return null
+        val key = prefs.getString("talk_key", null) ?: return null
+        val server = prefs.getString("talk_server", null) ?: com.kangmuse.app.talk.TalkClient.SUPABASE
+        return com.kangmuse.app.talk.TalkClient.Config(name, url, key, server)
+    }
+
+    fun saveTalkConfig(c: com.kangmuse.app.talk.TalkClient.Config?) {
+        val e = prefs.edit()
+        if (c == null) e.remove("talk_name").remove("talk_url").remove("talk_key").remove("talk_server")
+        else e.putString("talk_name", c.name).putString("talk_url", c.url).putString("talk_key", c.key).putString("talk_server", c.server)
+        e.remove("talk_last_read").remove("talk_last_notified").remove("talk_tg_offset").putInt("talk_unread", 0).apply()
+    }
+
+    /** Remembers the Telegram group the bot detected, so detection runs only once. */
+    fun setTalkChatId(id: String) {
+        if (prefs.getString("talk_server", null) == com.kangmuse.app.talk.TalkClient.TELEGRAM) prefs.edit().putString("talk_url", id).apply()
+    }
+
+    /** getUpdates offset for Telegram mode: updates below it are already mirrored into the mailbox. */
+    var talkTgOffset: Long
+        get() = prefs.getLong("talk_tg_offset", 0)
+        set(v) = prefs.edit().putLong("talk_tg_offset", v).apply()
+
+    var talkLastRead: Long
+        get() = prefs.getLong("talk_last_read", 0)
+        set(v) = prefs.edit().putLong("talk_last_read", v).apply()
+
+    var talkLastNotified: Long
+        get() = prefs.getLong("talk_last_notified", 0)
+        set(v) = prefs.edit().putLong("talk_last_notified", v).apply()
+
+    var talkUnread: Int
+        get() = prefs.getInt("talk_unread", 0)
+        set(v) = prefs.edit().putInt("talk_unread", v).apply()
+
+    var talkNotify: Boolean
+        get() = prefs.getBoolean("talk_notify", false)
+        set(v) = prefs.edit().putBoolean("talk_notify", v).apply()
 }

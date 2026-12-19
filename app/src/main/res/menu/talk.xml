@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/talk_search" android:title="Cari" android:icon="@drawable/ic_search" app:iconTint="#FFFFFF" app:showAsAction="always" />
+    <item android:id="@+id/talk_members" android:title="Anggota" android:icon="@drawable/ic_people" app:iconTint="#FFFFFF" app:showAsAction="always" />
+    <item android:id="@+id/talk_reload" android:title="Muat ulang" app:showAsAction="never" />
+    <item android:id="@+id/talk_rename" android:title="Ganti nama ruangan" app:showAsAction="never" />
+    <item android:id="@+id/talk_notify" android:title="Notifikasi pesan baru" android:checkable="true" app:showAsAction="never" />
+    <item android:id="@+id/talk_server" android:title="Pengaturan server" app:showAsAction="never" />
+</menu>

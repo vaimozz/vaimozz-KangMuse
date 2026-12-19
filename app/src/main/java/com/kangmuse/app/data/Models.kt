@@ -29,7 +29,7 @@ data class Account(
     }
 }
 
-enum class VpnType(val label: String) { WIREGUARD("WireGuard"), OPENVPN("OpenVPN") }
+enum class VpnType(val label: String) { WIREGUARD("WireGuard"), OPENVPN("OpenVPN"), AUTO("Otomatis") }
 
 /** A user-supplied VPN configuration (WireGuard .conf or OpenVPN .ovpn). */
 data class VpnProfile(
@@ -38,10 +38,15 @@ data class VpnProfile(
     val type: VpnType,
     val config: String,
 ) {
+    /** Country code for [VpnType.AUTO] profiles ("auto:JP" -> "JP"). */
+    val autoCountry: String? get() = if (type == VpnType.AUTO) id.removePrefix(AUTO_PREFIX) else null
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("type", type.name).put("config", config)
 
     companion object {
+        const val AUTO_PREFIX = "auto:"
+
         fun fromJson(o: JSONObject) = VpnProfile(
             id = o.getString("id"),
             name = o.getString("name"),

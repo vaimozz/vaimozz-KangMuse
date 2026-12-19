@@ -95,7 +95,7 @@
                     app:iconTint="#FFFFFF" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/vpn_button"
+                    android:id="@+id/talk_button"
                     android:layout_width="0dp"
                     android:layout_height="60dp"
                     android:layout_marginStart="7dp"
@@ -106,7 +106,7 @@
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     app:cornerRadius="16dp"
-                    app:icon="@drawable/ic_shield"
+                    app:icon="@drawable/ic_chat"
                     app:iconGravity="textStart"
                     app:iconTint="#FFFFFF"
                     app:strokeColor="#2E3542"

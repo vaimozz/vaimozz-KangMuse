@@ -22,6 +22,8 @@ import com.google.android.material.textfield.TextInputLayout
 import com.kangmuse.app.data.Account
 import com.kangmuse.app.data.Store
 import com.kangmuse.app.vpn.VpnManager
+import com.kangmuse.app.vpn.AutoVpn
+import com.kangmuse.app.vpn.IpCheck
 import com.kangmuse.app.web.SessionPool
 import com.kangmuse.app.web.WebProfiles
 import kotlinx.coroutines.launch
@@ -31,6 +33,7 @@ class AccountsActivity : TabActivity() {
 
     companion object {
         const val EXTRA_ADD = "add"
+        private const val PICK_COUNTRY = "__pick__"
     }
 
     override val tab = Tab.ACCOUNTS
@@ -54,9 +57,12 @@ class AccountsActivity : TabActivity() {
         grid = findViewById(R.id.grid)
         tiles = findViewById(R.id.tiles)
         findViewById<View>(R.id.open_web).setOnClickListener { openAccount(Store.activeAccount().id) }
-        findViewById<View>(R.id.vpn_button).setOnClickListener { go(Tab.VPN) }
+        findViewById<View>(R.id.talk_button).setOnClickListener { startActivity(Intent(this, com.kangmuse.app.talk.TalkActivity::class.java)) }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { VpnManager.status.collect { refresh() } }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { VpnManager.status.collect { refresh(); checkIp() } }
+                launch { AutoVpn.status.collect { refresh(); if (it is AutoVpn.Status.Connected || it is AutoVpn.Status.Idle) checkIp() } }
+            }
         }
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_ADD, false)) addAccount()
     }
@@ -75,19 +81,9 @@ class AccountsActivity : TabActivity() {
         val accounts = Store.accounts().ifEmpty { listOf(Store.activeAccount()) }
         val activeId = Store.activeAccount().id
 
-        // Quick VPN button
-        val vpnLabel = when (val s = VpnManager.status.value) {
-            is VpnManager.Status.On -> s.profileName
-            is VpnManager.Status.Connecting -> "Menyambung…"
-            is VpnManager.Status.Error -> "VPN gagal"
-            VpnManager.Status.Off -> Store.vpnProfile(Store.globalVpnId())?.name ?: "Atur VPN"
-        }
-        findViewById<MaterialButton>(R.id.vpn_button).apply {
-            text = vpnLabel
-            iconTint = ColorStateList.valueOf(
-                Ui.color(this@AccountsActivity, if (VpnManager.status.value is VpnManager.Status.On) R.color.ok else R.color.text)
-            )
-        }
+        // Muse Talk button with unread count
+        findViewById<MaterialButton>(R.id.talk_button).text =
+            Store.talkUnread.let { if (it > 0) "Muse Talk · $it" else "Muse Talk" }
 
         // Summary
         val week = Store.last7Days().sumOf { it.second }
@@ -97,7 +93,7 @@ class AccountsActivity : TabActivity() {
             tiles, listOf(
                 "Profil" to "${accounts.size} Akun",
                 "Punya sesi" to "$loggedIn/${accounts.size}",
-                "Tab hangat" to "${SessionPool.size} aktif",
+                "IP" to (ipText ?: "Memeriksa…"),
                 "Total dibuka" to "${accounts.sumOf { it.openCount }}x",
             )
         )
@@ -122,6 +118,23 @@ class AccountsActivity : TabActivity() {
         findViewById<TextView>(R.id.fallback_note).apply {
             visibility = if (WebProfiles.multiProfileSupported) View.GONE else View.VISIBLE
             text = "Android System WebView di HP ini belum mendukung multi-profil. Akun dipisah dengan mode cadangan dan tab hangat tidak tersedia. Perbarui Android System WebView dari Play Store."
+        }
+    }
+
+    private var ipText: String? = null
+    private var ipJob: kotlinx.coroutines.Job? = null
+
+    private fun checkIp() {
+        ipJob?.cancel()
+        ipJob = lifecycleScope.launch {
+            ipText = try {
+                IpCheck.check().let { "${it.flag} ${it.ip}" }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                "Gagal cek"
+            }
+            refresh()
         }
     }
 
@@ -221,18 +234,27 @@ class AccountsActivity : TabActivity() {
     private fun chooseVpn(a: Account) {
         val profiles = Store.vpnProfiles()
         val global = Store.vpnProfile(Store.globalVpnId())
+        val current = Store.vpnProfile(a.vpn)?.takeIf { it.type == com.kangmuse.app.data.VpnType.AUTO }
         val labels = listOf(
             "Ikuti VPN global" + (global?.let { " (${it.name})" } ?: " (belum diatur)"),
             "Tanpa VPN",
+            "VPN otomatis: " + (current?.name ?: "pilih negara…"),
         ) + profiles.map { "${it.name} · ${it.type.label}" }
-        val values = listOf(Account.VPN_GLOBAL, Account.VPN_NONE) + profiles.map { it.id }
+        val values = listOf(Account.VPN_GLOBAL, Account.VPN_NONE, current?.id ?: PICK_COUNTRY) + profiles.map { it.id }
         val checked = values.indexOf(a.vpn).coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)
             .setTitle("VPN untuk ${a.name}")
             .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
-                Store.upsertAccount(a.copy(vpn = values[which]))
                 d.dismiss()
-                refresh()
+                if (which == 2) {
+                    CountryPicker.show(this) { code ->
+                        Store.upsertAccount(a.copy(vpn = Store.autoId(code)))
+                        refresh()
+                    }
+                } else {
+                    Store.upsertAccount(a.copy(vpn = values[which]))
+                    refresh()
+                }
             }
             .setNeutralButton("Tambah profil VPN…") { _, _ -> go(Tab.VPN) }
             .show()
