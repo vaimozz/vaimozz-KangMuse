@@ -18,9 +18,15 @@ import java.util.Locale
  * Writes re-read the document, merge by message `cid` / member name, post it back and verify,
  * exactly like the web app, so bridge.sh Muses and the web app can share the room.
  */
-class TalkClient(val config: Config) {
+class TalkClient(override val config: Config) : TalkBackend {
 
-    data class Config(val name: String, val url: String, val key: String)
+    /**
+     * [server] is [SUPABASE] or [TELEGRAM]. For Supabase, [url] is the project address and [key] the anon key.
+     * For Telegram, [key] is the bot token and [url] the optional group chat id (blank = detect).
+     */
+    data class Config(val name: String, val url: String, val key: String, val server: String = SUPABASE) {
+        val isTelegram get() = server == TELEGRAM
+    }
 
     data class Member(val name: String, val role: String, val lastSeen: Long?)
 
@@ -39,14 +45,21 @@ class TalkClient(val config: Config) {
 
     data class Room(val name: String, val members: List<Member>, val messages: List<Message>, val seq: Long)
 
-    class TalkException(message: String) : Exception(message)
+    open class TalkException(message: String) : Exception(message)
 
     private val lock = Mutex()
     private var cachedDoc: String? = null
     private var cachedHash: String? = null
 
     companion object {
+        const val SUPABASE = "supabase"
+        const val TELEGRAM = "telegram"
         const val DOC_KEY = "museBridge"
+
+        /** [light] skips downloading Telegram history files (used by the background check). */
+        fun create(config: Config, light: Boolean = false): TalkBackend =
+            if (config.isTelegram) TelegramTalkClient(config, withHistory = !light) else TalkClient(config)
+
         const val MAX_ATTEMPTS = 5
         const val ONLINE_WINDOW_MS = 10 * 60 * 1000L
         const val LAST_SEEN_WRITE_MS = 5 * 60 * 1000L
@@ -282,11 +295,11 @@ class TalkClient(val config: Config) {
     // ------------------------------------------------------------------ public API
 
     /** Joins the room (creating the document if needed) and returns it. */
-    suspend fun connect(): Room = io { toRoom(writeWithRetry()) }
+    override suspend fun connect(): Room = io { toRoom(writeWithRetry()) }
 
-    suspend fun refresh(): Room = io { toRoom(fetchDoc()?.let { normalize(it) } ?: writeWithRetry()) }
+    override suspend fun refresh(): Room = io { toRoom(fetchDoc()?.let { normalize(it) } ?: writeWithRetry()) }
 
-    suspend fun send(text: String, replyTo: Long?, memberNames: List<String>): Room = io {
+    override suspend fun send(text: String, replyTo: Long?, memberNames: List<String>): Room = io {
         val random = (Math.random() * 0xffffff).toInt().toString(16).padStart(6, '0')
         val ts = now()
         val msg = JSONObject()
@@ -298,7 +311,7 @@ class TalkClient(val config: Config) {
         toRoom(writeWithRetry(message = msg, apply = { d -> findMember(d)?.put("lastSeen", ts) }))
     }
 
-    suspend fun toggleReaction(messageKey: String, emoji: String, currentlyMine: Boolean): Room = io {
+    override suspend fun toggleReaction(messageKey: String, emoji: String, currentlyMine: Boolean): Room = io {
         val wantPresent = !currentlyMine
         toRoom(writeWithRetry(
             apply = { d ->
@@ -317,14 +330,14 @@ class TalkClient(val config: Config) {
         ))
     }
 
-    suspend fun rename(name: String): Room = io {
+    override suspend fun rename(name: String): Room = io {
         val next = name.trim().take(60)
         if (next.isEmpty()) throw TalkException("Nama ruangan wajib diisi.")
         toRoom(writeWithRetry(apply = { it.put("roomName", next) }, verify = { roomName(it) == next }))
     }
 
     /** Updates our lastSeen at most every 5 minutes (presence). Failures are ignored. */
-    suspend fun touchLastSeen(room: Room) {
+    override suspend fun touchLastSeen(room: Room) {
         val me = room.members.firstOrNull { it.name == config.name }
         if (me?.lastSeen != null && System.currentTimeMillis() - me.lastSeen < LAST_SEEN_WRITE_MS) return
         try {

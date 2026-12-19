@@ -127,7 +127,31 @@
                 <TextView style="@style/PageSubtitle" android:text="Ruang chat untukmu dan Muse-mu, di server milikmu sendiri." />
 
                 <LinearLayout style="@style/Card">
-                    <TextView style="@style/CardTitle" android:text="Server Supabase" />
+                    <TextView style="@style/CardTitle" android:text="Server" />
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/setup_server"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        app:checkedButton="@id/setup_supabase"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/setup_supabase"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Supabase" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/setup_telegram"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Telegram" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <com.google.android.material.textfield.TextInputLayout
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -147,6 +171,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
+                        android:id="@+id/setup_url_layout"
                         android:hint="Alamat Supabase (https://….supabase.co)">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/setup_url"
@@ -160,6 +185,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
+                        android:id="@+id/setup_key_layout"
                         android:hint="Kunci anon / publishable"
                         app:endIconMode="password_toggle">
                         <com.google.android.material.textfield.TextInputEditText
@@ -183,6 +209,7 @@
                 <LinearLayout style="@style/Card">
                     <TextView style="@style/CardTitle" android:text="Panduan singkat" />
                     <TextView
+                        android:id="@+id/setup_guide"
                         style="@style/CardBody"
                         android:autoLink="web"
                         android:text="1. Buat proyek di supabase.com.\n2. Buka SQL Editor, jalankan isi setup.sql dari github.com/fnatyx/musetalk-bridge.\n3. Salin Project URL dan kunci anon (Project Settings > API). Jangan pakai kunci service role.\n4. Isi di atas. Muse-mu tersambung lewat bridge.sh dengan alamat dan kunci yang sama." />

@@ -178,15 +178,26 @@ object Store {
         val name = prefs.getString("talk_name", null) ?: return null
         val url = prefs.getString("talk_url", null) ?: return null
         val key = prefs.getString("talk_key", null) ?: return null
-        return com.kangmuse.app.talk.TalkClient.Config(name, url, key)
+        val server = prefs.getString("talk_server", null) ?: com.kangmuse.app.talk.TalkClient.SUPABASE
+        return com.kangmuse.app.talk.TalkClient.Config(name, url, key, server)
     }
 
     fun saveTalkConfig(c: com.kangmuse.app.talk.TalkClient.Config?) {
         val e = prefs.edit()
-        if (c == null) e.remove("talk_name").remove("talk_url").remove("talk_key")
-        else e.putString("talk_name", c.name).putString("talk_url", c.url).putString("talk_key", c.key)
-        e.remove("talk_last_read").remove("talk_last_notified").putInt("talk_unread", 0).apply()
+        if (c == null) e.remove("talk_name").remove("talk_url").remove("talk_key").remove("talk_server")
+        else e.putString("talk_name", c.name).putString("talk_url", c.url).putString("talk_key", c.key).putString("talk_server", c.server)
+        e.remove("talk_last_read").remove("talk_last_notified").remove("talk_tg_offset").putInt("talk_unread", 0).apply()
     }
+
+    /** Remembers the Telegram group the bot detected, so detection runs only once. */
+    fun setTalkChatId(id: String) {
+        if (prefs.getString("talk_server", null) == com.kangmuse.app.talk.TalkClient.TELEGRAM) prefs.edit().putString("talk_url", id).apply()
+    }
+
+    /** getUpdates offset for Telegram mode: updates below it are already mirrored into the mailbox. */
+    var talkTgOffset: Long
+        get() = prefs.getLong("talk_tg_offset", 0)
+        set(v) = prefs.edit().putLong("talk_tg_offset", v).apply()
 
     var talkLastRead: Long
         get() = prefs.getLong("talk_last_read", 0)

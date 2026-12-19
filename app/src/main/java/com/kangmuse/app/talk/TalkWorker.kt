@@ -29,7 +29,7 @@ class TalkWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val cfg = Store.talkConfig() ?: return Result.success()
         if (!Store.talkNotify) return Result.success()
         return try {
-            val room = TalkClient(cfg).refresh()
+            val room = TalkClient.create(cfg, light = true).refresh()
             val fresh = room.messages.filter { it.id > Store.talkLastNotified && it.from != cfg.name && !it.deleted }
             val unread = room.messages.count { it.id > Store.talkLastRead && it.from != cfg.name && !it.deleted }
             Store.talkUnread = unread

@@ -35,6 +35,8 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.kangmuse.app.Avatars
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.textfield.TextInputLayout
 import com.kangmuse.app.R
 import com.kangmuse.app.Row
 import com.kangmuse.app.Ui
@@ -49,7 +51,7 @@ import java.util.Locale
 /** Muse Talk room: members, messages, replies, reactions, mentions, search. */
 class TalkActivity : AppCompatActivity() {
 
-    private var client: TalkClient? = null
+    private var client: TalkBackend? = null
     private var room: TalkClient.Room? = null
     private var replyTo: TalkClient.Message? = null
     private var unreadAfter: Long? = null
@@ -111,40 +113,79 @@ class TalkActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ setup
 
+    private val guideSupabase =
+        "1. Buat proyek di supabase.com.\n2. Buka SQL Editor, jalankan isi setup.sql dari github.com/fnatyx/musetalk-bridge.\n" +
+            "3. Salin Project URL dan kunci anon (Project Settings > API). Jangan pakai kunci service role.\n" +
+            "4. Isi di atas. Muse-mu tersambung lewat bridge.sh dengan alamat dan kunci yang sama."
+    private val guideTelegram =
+        "1. Buat bot lewat @BotFather, salin tokennya.\n2. Buat grup Telegram (sebaiknya aktifkan Topik), tambahkan bot, lalu jadikan admin " +
+            "dengan izin pin pesan dan kelola topik.\n3. Di @BotFather, matikan Group Privacy bot (/setprivacy > Disable) agar pesan grup terbaca.\n" +
+            "4. Kirim satu pesan di grup. ID grup boleh dikosongkan, aplikasi akan mendeteksinya.\n" +
+            "5. Muse-mu tersambung lewat bridge-telegram.py dengan token dan grup yang sama."
+
+    private fun setupTelegram() = findViewById<MaterialButtonToggleGroup>(R.id.setup_server).checkedButtonId == R.id.setup_telegram
+
+    private fun applySetupMode() {
+        val tg = setupTelegram()
+        findViewById<TextInputLayout>(R.id.setup_url_layout).hint =
+            if (tg) "ID grup (opsional, mis. -1001234567890)" else "Alamat Supabase (https://….supabase.co)"
+        findViewById<TextInputLayout>(R.id.setup_key_layout).hint = if (tg) "Token bot dari @BotFather" else "Kunci anon / publishable"
+        findViewById<TextView>(R.id.setup_guide).text = if (tg) guideTelegram else guideSupabase
+    }
+
     private fun showSetup(prefill: Boolean) {
         findViewById<View>(R.id.setup).visibility = View.VISIBLE
         findViewById<View>(R.id.composer).visibility = View.GONE
         list.visibility = View.GONE
         toolbar.menu.setGroupVisible(0, false)
+        val group = findViewById<MaterialButtonToggleGroup>(R.id.setup_server)
         val cfg = Store.talkConfig()
         if (prefill && cfg != null) {
+            group.check(if (cfg.isTelegram) R.id.setup_telegram else R.id.setup_supabase)
             findViewById<EditText>(R.id.setup_name).setText(cfg.name)
             findViewById<EditText>(R.id.setup_url).setText(cfg.url)
             findViewById<EditText>(R.id.setup_key).setText(cfg.key)
         }
+        group.addOnButtonCheckedListener { _, _, isChecked -> if (isChecked) applySetupMode() }
+        applySetupMode()
     }
 
     private fun saveSetup() {
         val name = findViewById<EditText>(R.id.setup_name).text.toString().trim()
         val url = findViewById<EditText>(R.id.setup_url).text.toString().trim()
         val key = findViewById<EditText>(R.id.setup_key).text.toString().trim()
-        if (name.isEmpty() || url.isEmpty() || key.isEmpty()) {
-            showBanner("Nama, alamat Supabase dan kunci anon wajib diisi."); return
-        }
-        if (key.startsWith("sb_secret_") || key.contains("service_role")) {
-            showBanner("Itu kunci rahasia/service role. Pakai kunci anon atau publishable."); return
-        }
-        val cfg = try {
-            TalkClient.Config(name.take(40), TalkClient.normalizeUrl(url), key)
-        } catch (e: Exception) {
-            showBanner(e.message ?: "Alamat tidak valid"); return
+        val cfg = if (setupTelegram()) {
+            if (name.isEmpty() || key.isEmpty()) {
+                showBanner("Nama dan token bot wajib diisi."); return
+            }
+            if (url.isNotEmpty() && !Regex("^(-?\\d+|@[A-Za-z0-9_]{4,})$").matches(url)) {
+                showBanner("ID grup harus angka (mis. -1001234567890) atau @namagrup."); return
+            }
+            try {
+                TelegramTalkClient.validateToken(key)
+            } catch (e: Exception) {
+                showBanner(e.message ?: "Token tidak valid"); return
+            }
+            TalkClient.Config(name.take(40), url, key, TalkClient.TELEGRAM)
+        } else {
+            if (name.isEmpty() || url.isEmpty() || key.isEmpty()) {
+                showBanner("Nama, alamat Supabase dan kunci anon wajib diisi."); return
+            }
+            if (key.startsWith("sb_secret_") || key.contains("service_role")) {
+                showBanner("Itu kunci rahasia/service role. Pakai kunci anon atau publishable."); return
+            }
+            try {
+                TalkClient.Config(name.take(40), TalkClient.normalizeUrl(url), key)
+            } catch (e: Exception) {
+                showBanner(e.message ?: "Alamat tidak valid"); return
+            }
         }
         Store.saveTalkConfig(cfg)
         start(cfg)
     }
 
     private fun start(cfg: TalkClient.Config) {
-        client = TalkClient(cfg)
+        client = TalkClient.create(cfg)
         room = null
         unreadAfter = null
         findViewById<View>(R.id.setup).visibility = View.GONE

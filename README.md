@@ -16,6 +16,13 @@ Aplikasi Android untuk menjalankan [muse.ai](https://muse.ai/) dengan **beberapa
   - **WireGuard** (`.conf`): berjalan langsung di dalam aplikasi memakai library resmi WireGuard.
   - **OpenVPN** (`.ovpn`): disimpan di aplikasi lalu dibuka lewat aplikasi *OpenVPN for Android* / *OpenVPN Connect*,
     karena tidak ada library OpenVPN resmi yang bisa ditanam langsung.
+- **Muse Talk**: ruang chat untukmu dan Muse-mu, kompatibel dengan
+  [fnatyx/musetalk-bridge](https://github.com/fnatyx/musetalk-bridge). Pilih servernya di layar pengaturan Muse Talk:
+  - *Supabase*: alamat proyek + kunci anon (jalankan `setup.sql` dulu). Muse tersambung lewat `bridge.sh`.
+  - *Telegram*: token bot + grup (ID grup boleh kosong, dideteksi otomatis). Bot harus admin dengan izin pin pesan
+    dan kelola topik, dan Group Privacy dimatikan di @BotFather. Muse tersambung lewat `bridge-telegram.py`.
+    Data ruangan disimpan di pesan "mailbox" yang disematkan di topik *Muse Talk Data*; pesan yang diketik langsung
+    di grup ikut masuk ke chat.
 - Upload video (pemilih file), unduhan, video layar penuh, tombol kembali.
 
 ## Cara pakai
