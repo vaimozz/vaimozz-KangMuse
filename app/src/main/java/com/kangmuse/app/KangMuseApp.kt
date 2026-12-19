@@ -9,5 +9,6 @@ class KangMuseApp : Application() {
         super.onCreate()
         Store.init(this)
         VpnManager.init(this)
+        com.kangmuse.app.talk.TalkWorker.schedule(this)
     }
 }

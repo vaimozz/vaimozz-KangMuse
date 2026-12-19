@@ -171,4 +171,36 @@ object Store {
         prefs.edit().remove(KEY_DAILY).remove(KEY_DAILY_ACC).apply()
         accounts().forEach { upsertAccount(it.copy(openCount = 0)) }
     }
+
+    // ---- Muse Talk ----
+
+    fun talkConfig(): com.kangmuse.app.talk.TalkClient.Config? {
+        val name = prefs.getString("talk_name", null) ?: return null
+        val url = prefs.getString("talk_url", null) ?: return null
+        val key = prefs.getString("talk_key", null) ?: return null
+        return com.kangmuse.app.talk.TalkClient.Config(name, url, key)
+    }
+
+    fun saveTalkConfig(c: com.kangmuse.app.talk.TalkClient.Config?) {
+        val e = prefs.edit()
+        if (c == null) e.remove("talk_name").remove("talk_url").remove("talk_key")
+        else e.putString("talk_name", c.name).putString("talk_url", c.url).putString("talk_key", c.key)
+        e.remove("talk_last_read").remove("talk_last_notified").putInt("talk_unread", 0).apply()
+    }
+
+    var talkLastRead: Long
+        get() = prefs.getLong("talk_last_read", 0)
+        set(v) = prefs.edit().putLong("talk_last_read", v).apply()
+
+    var talkLastNotified: Long
+        get() = prefs.getLong("talk_last_notified", 0)
+        set(v) = prefs.edit().putLong("talk_last_notified", v).apply()
+
+    var talkUnread: Int
+        get() = prefs.getInt("talk_unread", 0)
+        set(v) = prefs.edit().putInt("talk_unread", v).apply()
+
+    var talkNotify: Boolean
+        get() = prefs.getBoolean("talk_notify", false)
+        set(v) = prefs.edit().putBoolean("talk_notify", v).apply()
 }

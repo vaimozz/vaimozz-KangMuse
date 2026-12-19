@@ -57,7 +57,7 @@ class AccountsActivity : TabActivity() {
         grid = findViewById(R.id.grid)
         tiles = findViewById(R.id.tiles)
         findViewById<View>(R.id.open_web).setOnClickListener { openAccount(Store.activeAccount().id) }
-        findViewById<View>(R.id.vpn_button).setOnClickListener { go(Tab.VPN) }
+        findViewById<View>(R.id.talk_button).setOnClickListener { startActivity(Intent(this, com.kangmuse.app.talk.TalkActivity::class.java)) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { VpnManager.status.collect { refresh(); checkIp() } }
@@ -81,22 +81,9 @@ class AccountsActivity : TabActivity() {
         val accounts = Store.accounts().ifEmpty { listOf(Store.activeAccount()) }
         val activeId = Store.activeAccount().id
 
-        // Quick VPN button
-        val auto = AutoVpn.status.value
-        val vpnLabel = if (auto is AutoVpn.Status.Connected) auto.country.let { c ->
-            Store.vpnProfile(Store.globalVpnId())?.takeIf { it.autoCountry != null }?.name ?: c
-        } else when (val s = VpnManager.status.value) {
-            is VpnManager.Status.On -> s.profileName
-            is VpnManager.Status.Connecting -> "Menyambung…"
-            is VpnManager.Status.Error -> "VPN gagal"
-            VpnManager.Status.Off -> Store.vpnProfile(Store.globalVpnId())?.name ?: "Atur VPN"
-        }
-        findViewById<MaterialButton>(R.id.vpn_button).apply {
-            text = vpnLabel
-            iconTint = ColorStateList.valueOf(
-                Ui.color(this@AccountsActivity, if (VpnManager.status.value is VpnManager.Status.On || auto is AutoVpn.Status.Connected) R.color.ok else R.color.text)
-            )
-        }
+        // Muse Talk button with unread count
+        findViewById<MaterialButton>(R.id.talk_button).text =
+            Store.talkUnread.let { if (it > 0) "Muse Talk · $it" else "Muse Talk" }
 
         // Summary
         val week = Store.last7Days().sumOf { it.second }

@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Needed to find and control the "OpenVPN for Android" app (Android 11+ package visibility). -->
     <queries>
@@ -42,6 +43,10 @@
         <activity android:name=".SessionsActivity" android:exported="false" />
         <activity android:name=".VpnActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity
+            android:name=".talk.TalkActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
